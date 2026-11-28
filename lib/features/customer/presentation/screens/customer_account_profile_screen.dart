@@ -9,6 +9,7 @@ import '../../../../app/theme/app_text_styles.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../application/customer_account_providers.dart';
 import '../../data/customer_account_repository.dart';
+import '../widgets/customer_addresses_panel.dart';
 
 class CustomerAccountProfileScreen extends ConsumerStatefulWidget {
   const CustomerAccountProfileScreen({super.key});
@@ -165,54 +166,6 @@ class _CustomerAccountProfileScreenState
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _showAddressPlaceholder() async {
-    final addressController = TextEditingController();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            8,
-            20,
-            20 + MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '\u{0e40}\u{0e1e}\u{0e34}\u{0e48}\u{0e21}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}',
-                style: AppTextStyles.headingSmall,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                '\u{0e23}\u{0e30}\u{0e1a}\u{0e1a}\u{0e08}\u{0e31}\u{0e14}\u{0e40}\u{0e01}\u{0e47}\u{0e1a}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e22}\u{0e31}\u{0e07}\u{0e44}\u{0e21}\u{0e48}\u{0e1e}\u{0e23}\u{0e49}\u{0e2d}\u{0e21} \u{0e02}\u{0e49}\u{0e2d}\u{0e21}\u{0e39}\u{0e25}\u{0e19}\u{0e35}\u{0e49}\u{0e08}\u{0e30}\u{0e44}\u{0e21}\u{0e48}\u{0e16}\u{0e39}\u{0e01}\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}',
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: addressController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: '\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e40}\u{0e15}\u{0e47}\u{0e21}',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('\u{0e1b}\u{0e34}\u{0e14}'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    addressController.dispose();
   }
 
   void _showSettingsPlaceholder(String title, String message) {
@@ -486,31 +439,7 @@ class _CustomerAccountProfileScreenState
                 _sectionCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        color: AppColors.primary,
-                        size: 28,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '\u{0e22}\u{0e31}\u{0e07}\u{0e44}\u{0e21}\u{0e48}\u{0e21}\u{0e35}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e17}\u{0e35}\u{0e48}\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}\u{0e44}\u{0e27}\u{0e49}',
-                        style: AppTextStyles.label,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '\u{0e40}\u{0e21}\u{0e37}\u{0e48}\u{0e2d}\u{0e23}\u{0e30}\u{0e1a}\u{0e1a}\u{0e08}\u{0e31}\u{0e14}\u{0e40}\u{0e01}\u{0e47}\u{0e1a}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e1e}\u{0e23}\u{0e49}\u{0e2d}\u{0e21} \u{0e04}\u{0e38}\u{0e13}\u{0e08}\u{0e30}\u{0e40}\u{0e1e}\u{0e34}\u{0e48}\u{0e21} \u{0e41}\u{0e01}\u{0e49}\u{0e44}\u{0e02} \u{0e2b}\u{0e23}\u{0e37}\u{0e2d}\u{0e25}\u{0e1a}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e44}\u{0e14}\u{0e49}\u{0e17}\u{0e35}\u{0e48}\u{0e19}\u{0e35}\u{0e48}',
-                        style: AppTextStyles.bodySmall,
-                      ),
-                      const SizedBox(height: 14),
-                      OutlinedButton.icon(
-                        onPressed: _showAddressPlaceholder,
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text(
-                          '\u{0e40}\u{0e15}\u{0e23}\u{0e35}\u{0e22}\u{0e21}\u{0e40}\u{0e1e}\u{0e34}\u{0e48}\u{0e21}\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}',
-                        ),
-                      ),
-                    ],
+                    children: [CustomerAddressesPanel(userId: user.id)],
                   ),
                 ),
                 const SizedBox(height: 24),

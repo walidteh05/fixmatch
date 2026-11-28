@@ -18,41 +18,39 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
-
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
-/build/
+build/
 /coverage/
 
-# Symbolication related
+# Flutter build outputs
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
-
-# Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile
 /android/app/release
-
-# Widget Preview related
 .widget_preview/
 
-
+# JavaScript dependencies
 node_modules/
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-build/
+
+# Environment configuration (commit only a sanitized example)
 .env
 .env.*
 !.env.example
+
+# Supabase local CLI state
+/supabase/.temp/
+
+# Generated database inspection dump; use supabase/migrations for migrations
+/staging-check.sql
+
+# The .vscode folder may contain workspace-specific launch settings.
+# Uncomment to ignore it if those files should remain local.
+#.vscode/
