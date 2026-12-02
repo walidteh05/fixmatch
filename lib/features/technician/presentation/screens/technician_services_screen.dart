@@ -47,6 +47,7 @@ class _TechnicianServicesScreenState
       }
     } finally {
       ref.invalidate(technicianServicesProvider(profileId));
+      ref.invalidate(technicianProfileProvider(profileId));
       if (mounted) setState(() => _saving = false);
     }
   }

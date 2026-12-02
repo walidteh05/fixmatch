@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,7 +10,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/technician/data/technician_profile_repository.dart';
+import 'package:fixmatch/features/technician/data/technician_services_repository.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_home_screen.dart';
+import 'package:fixmatch/features/technician/presentation/screens/technician_services_screen.dart';
 import 'package:fixmatch/features/technician/technician_providers.dart';
 
 void main() {
@@ -18,11 +21,15 @@ void main() {
     (tester) async {
       final user = _technicianUser();
       final repository = _DashboardProfileRepository();
+      final services = _DashboardServicesRepository(
+        _servicesSnapshot(selected: {_plumbingId}),
+      );
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             currentUserProvider.overrideWithValue(user),
             technicianProfileRepositoryProvider.overrideWithValue(repository),
+            technicianServicesRepositoryProvider.overrideWithValue(services),
           ],
           child: const MaterialApp(home: TechnicianHomeScreen()),
         ),
@@ -63,11 +70,14 @@ void main() {
       );
       expect(find.text('รายได้รวม'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('ปรับอากาศ'),
+        find.text('ช่างประปา'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('ปรับอากาศ'), findsOneWidget);
+      expect(find.text('ช่างประปา'), findsOneWidget);
+      expect(find.text('ช่างแอร์'), findsNothing);
+      expect(find.text('ช่างไฟฟ้า'), findsNothing);
+      expect(find.text('ช่างเฟอร์นิเจอร์'), findsNothing);
 
       await tester.scrollUntilVisible(
         find.text('ระบบนัดหมายยังไม่พร้อมใช้งาน'),
@@ -89,6 +99,7 @@ void main() {
     (tester) async {
       final user = _technicianUser();
       final repository = _DashboardProfileRepository();
+      final services = _DashboardServicesRepository(_servicesSnapshot());
       final router = GoRouter(
         initialLocation: '/',
         routes: [
@@ -110,6 +121,7 @@ void main() {
           overrides: [
             currentUserProvider.overrideWithValue(user),
             technicianProfileRepositoryProvider.overrideWithValue(repository),
+            technicianServicesRepositoryProvider.overrideWithValue(services),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -141,6 +153,9 @@ void main() {
           technicianProfileRepositoryProvider.overrideWithValue(
             _DashboardProfileRepository(),
           ),
+          technicianServicesRepositoryProvider.overrideWithValue(
+            _DashboardServicesRepository(_servicesSnapshot()),
+          ),
         ],
         child: const MaterialApp(home: TechnicianHomeScreen()),
       ),
@@ -148,6 +163,221 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('dashboard shows service loading and error without stale names', (
+    tester,
+  ) async {
+    final pending = Completer<TechnicianServicesSnapshot>();
+    final loadingServices = _DashboardServicesRepository.pending(pending);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_technicianUser()),
+          technicianProfileRepositoryProvider.overrideWithValue(
+            _DashboardProfileRepository(),
+          ),
+          technicianServicesRepositoryProvider.overrideWithValue(
+            loadingServices,
+          ),
+        ],
+        child: const MaterialApp(home: TechnicianHomeScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.scrollUntilVisible(
+      find.text('กำลังโหลดประเภทบริการ'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('ช่างแอร์'), findsNothing);
+
+    pending.complete(_servicesSnapshot(selected: {_plumbingId}));
+    await tester.pumpAndSettle();
+    expect(find.text('ช่างประปา'), findsOneWidget);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('services-error'),
+        overrides: [
+          currentUserProvider.overrideWithValue(_technicianUser()),
+          technicianProfileRepositoryProvider.overrideWithValue(
+            _DashboardProfileRepository(),
+          ),
+          technicianServicesRepositoryProvider.overrideWithValue(
+            _DashboardServicesRepository(null),
+          ),
+        ],
+        child: const MaterialApp(home: TechnicianHomeScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('โหลดประเภทบริการไม่สำเร็จ'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('ช่างแอร์'), findsNothing);
+    expect(find.text('ช่างประปา'), findsNothing);
+  });
+
+  testWidgets(
+    'save changes refresh dashboard when returning from My Services',
+    (tester) async {
+      final user = _technicianUser();
+      final services = _DashboardServicesRepository(
+        _servicesSnapshot(
+          selected: {_airId, _electricalId, _plumbingId, _carpentryId},
+        ),
+      );
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [
+          GoRoute(
+            path: '/home',
+            builder: (context, state) => const TechnicianHomeScreen(),
+          ),
+          GoRoute(
+            path: '/services',
+            builder: (context, state) => const TechnicianServicesScreen(),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(user),
+            technicianProfileRepositoryProvider.overrideWithValue(
+              _DashboardProfileRepository(),
+            ),
+            technicianServicesRepositoryProvider.overrideWithValue(services),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      router.push('/services');
+      await tester.pumpAndSettle();
+
+      for (final name in ['ช่างแอร์', 'ช่างไฟฟ้า', 'ช่างเฟอร์นิเจอร์']) {
+        final selectedRow = find.ancestor(
+          of: find.text(name).first,
+          matching: find.byType(ListTile),
+        );
+        await tester.tap(
+          find.descendant(
+            of: selectedRow.first,
+            matching: find.byTooltip('นำบริการออก'),
+          ),
+        );
+        await tester.pump();
+      }
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed!.call();
+      await tester.pumpAndSettle();
+      expect(services.currentIds, {_plumbingId});
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('ช่างประปา'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('ช่างประปา'), findsOneWidget);
+      expect(find.text('ช่างแอร์'), findsNothing);
+      expect(find.text('ช่างไฟฟ้า'), findsNothing);
+      expect(find.text('ช่างเฟอร์นิเจอร์'), findsNothing);
+
+      router.push('/services');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('ช่างแอร์').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ช่างแอร์').last);
+      await tester.pump();
+      expect(find.text('2 รายการ'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed!.call();
+      await tester.pumpAndSettle();
+      expect(services.currentIds, {_airId, _plumbingId});
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('ช่างแอร์'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('ช่างแอร์'), findsOneWidget);
+      expect(find.text('ช่างประปา'), findsOneWidget);
+    },
+  );
+}
+
+const _airId = '11111111-1111-4111-8111-111111111111';
+const _electricalId = '22222222-2222-4222-8222-222222222222';
+const _plumbingId = '33333333-3333-4333-8333-333333333333';
+const _carpentryId = '44444444-4444-4444-8444-444444444444';
+
+TechnicianServicesSnapshot _servicesSnapshot({
+  Set<String> selected = const {},
+}) => TechnicianServicesSnapshot(
+  available: const [
+    TechnicianServiceCategory(
+      id: _airId,
+      name: 'ช่างแอร์',
+      slug: 'air-conditioning',
+      description: null,
+    ),
+    TechnicianServiceCategory(
+      id: _electricalId,
+      name: 'ช่างไฟฟ้า',
+      slug: 'electrical',
+      description: null,
+    ),
+    TechnicianServiceCategory(
+      id: _plumbingId,
+      name: 'ช่างประปา',
+      slug: 'plumbing',
+      description: null,
+    ),
+    TechnicianServiceCategory(
+      id: _carpentryId,
+      name: 'ช่างเฟอร์นิเจอร์',
+      slug: 'carpentry',
+      description: null,
+    ),
+  ],
+  selectedIds: selected,
+);
+
+class _DashboardServicesRepository implements TechnicianServicesRepository {
+  _DashboardServicesRepository(this._snapshot) : _pending = null;
+  _DashboardServicesRepository.pending(this._pending) : _snapshot = null;
+
+  TechnicianServicesSnapshot? _snapshot;
+  final Completer<TechnicianServicesSnapshot>? _pending;
+  int loadCount = 0;
+
+  Set<String> get currentIds => Set.of(_snapshot?.selectedIds ?? const {});
+
+  @override
+  Future<TechnicianServicesSnapshot> load({required String profileId}) {
+    loadCount++;
+    if (_pending != null) return _pending.future;
+    if (_snapshot == null) return Future.error(StateError('load failed'));
+    return Future.value(_snapshot);
+  }
+
+  @override
+  Future<void> saveSelection({
+    required String profileId,
+    required Set<String> selectedIds,
+  }) async {
+    _snapshot = _servicesSnapshot(selected: Set.of(selectedIds));
+  }
 }
 
 User _technicianUser() => User.fromJson({
@@ -170,7 +400,7 @@ class _DashboardProfileRepository implements TechnicianProfileRepository {
         yearsExperience: null,
         serviceArea: null,
         serviceRadiusKm: null,
-        categories: ['ปรับอากาศ'],
+        categories: ['ช่างแอร์', 'ช่างไฟฟ้า', 'ช่างประปา', 'ช่างเฟอร์นิเจอร์'],
         avatarPath: null,
         avatarColumnAvailable: false,
       );

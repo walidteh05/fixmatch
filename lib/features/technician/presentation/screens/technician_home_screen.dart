@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../data/technician_profile_repository.dart';
+import '../../data/technician_services_repository.dart';
 import '../../technician_providers.dart';
 import '../widgets/technician_avatar.dart';
 
@@ -23,6 +24,14 @@ class TechnicianHomeScreen extends ConsumerWidget {
     }
 
     final profile = ref.watch(technicianProfileProvider(user.id));
+    final services = ref.watch(technicianServicesProvider(user.id));
+    Future<void> refreshDashboard() async {
+      await Future.wait([
+        ref.refresh(technicianProfileProvider(user.id).future),
+        ref.refresh(technicianServicesProvider(user.id).future),
+      ]);
+    }
+
     final metadataName =
         (user.userMetadata?['full_name'] ?? user.userMetadata?['name'])
             ?.toString()
@@ -38,15 +47,19 @@ class TechnicianHomeScreen extends ConsumerWidget {
               child: profile.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => _DashboardError(
-                  onRetry: () =>
-                      ref.invalidate(technicianProfileProvider(user.id)),
+                  onRetry: () {
+                    ref.invalidate(technicianProfileProvider(user.id));
+                    ref.invalidate(technicianServicesProvider(user.id));
+                  },
                 ),
                 data: (record) => _DashboardContent(
                   profile: record,
+                  services: services,
                   fallbackName: metadataName,
                   profileId: user.id,
-                  onRefresh: () =>
-                      ref.invalidate(technicianProfileProvider(user.id)),
+                  onRefresh: refreshDashboard,
+                  onRetryServices: () =>
+                      ref.invalidate(technicianServicesProvider(user.id)),
                 ),
               ),
             ),
@@ -64,15 +77,19 @@ class TechnicianHomeScreen extends ConsumerWidget {
 class _DashboardContent extends StatelessWidget {
   const _DashboardContent({
     required this.profile,
+    required this.services,
     required this.fallbackName,
     required this.profileId,
     required this.onRefresh,
+    required this.onRetryServices,
   });
 
   final TechnicianProfileRecord profile;
+  final AsyncValue<TechnicianServicesSnapshot> services;
   final String? fallbackName;
   final String profileId;
-  final VoidCallback onRefresh;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onRetryServices;
 
   String get _name {
     final name = profile.fullName?.trim();
@@ -98,7 +115,13 @@ class _DashboardContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: () async => onRefresh(),
+      onRefresh: () async {
+        try {
+          await onRefresh();
+        } catch (_) {
+          // Each section exposes its own latest load error.
+        }
+      },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
@@ -127,6 +150,8 @@ class _DashboardContent extends StatelessWidget {
           const SizedBox(height: 12),
           _ServiceSummary(
             profile: profile,
+            services: services,
+            onRetry: onRetryServices,
             onManage: () => context.pushNamed(AppRoute.technicianServices),
           ),
           const SizedBox(height: 24),
@@ -382,8 +407,15 @@ class _BusinessStatCard extends StatelessWidget {
 }
 
 class _ServiceSummary extends StatelessWidget {
-  const _ServiceSummary({required this.profile, required this.onManage});
+  const _ServiceSummary({
+    required this.profile,
+    required this.services,
+    required this.onRetry,
+    required this.onManage,
+  });
   final TechnicianProfileRecord profile;
+  final AsyncValue<TechnicianServicesSnapshot> services;
+  final VoidCallback onRetry;
   final VoidCallback onManage;
 
   @override
@@ -394,16 +426,57 @@ class _ServiceSummary extends StatelessWidget {
         children: [
           Text('ประเภทบริการ', style: AppTextStyles.label),
           const SizedBox(height: 8),
-          if (profile.categories.isEmpty)
-            Text('ยังไม่มีข้อมูล', style: AppTextStyles.bodyMedium)
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: profile.categories
-                  .map((name) => Chip(label: Text(name)))
-                  .toList(),
+          services.when(
+            loading: () => const Row(
+              children: [
+                SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text('กำลังโหลดประเภทบริการ'),
+              ],
             ),
+            error: (error, _) => Row(
+              children: [
+                const Expanded(child: Text('โหลดประเภทบริการไม่สำเร็จ')),
+                TextButton(
+                  onPressed: onRetry,
+                  child: const Text('ลองอีกครั้ง'),
+                ),
+              ],
+            ),
+            data: (snapshot) {
+              final selected = snapshot.available
+                  .where(
+                    (category) => snapshot.selectedIds.contains(category.id),
+                  )
+                  .toList();
+              final unavailableCount =
+                  snapshot.selectedIds.length - selected.length;
+              if (selected.isEmpty && unavailableCount == 0) {
+                return Text(
+                  'ยังไม่มีบริการที่เลือก',
+                  style: AppTextStyles.bodyMedium,
+                );
+              }
+              return Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  ...selected.map(
+                    (category) => Chip(label: Text(category.name)),
+                  ),
+                  if (unavailableCount > 0)
+                    Chip(
+                      label: Text(
+                        'มีบริการที่ไม่เปิดให้บริการ $unavailableCount รายการ',
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
           const Divider(height: 24),
           _ServiceDetail(
             icon: Icons.workspace_premium_outlined,
