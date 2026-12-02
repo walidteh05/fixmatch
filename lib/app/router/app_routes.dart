@@ -14,6 +14,8 @@ class AppRoute {
   static const String forgotPassword = 'forgotPassword';
   static const String customerHome = 'customerHome';
   static const String technicianHome = 'technicianHome';
+  static const String technicianProfile = 'technicianProfile';
+  static const String technicianServices = 'technicianServices';
   static const String technicianDetail = 'technicianDetail';
   static const String customerAccountProfile = 'customerAccountProfile';
   static const String customerBookings = 'customerBookings';

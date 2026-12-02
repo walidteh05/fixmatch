@@ -17,8 +17,39 @@ import '../../features/customer/data/customer_marketplace_repository.dart';
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
+import '../../features/technician/presentation/screens/technician_profile_screen.dart';
+import '../../features/technician/presentation/screens/technician_services_screen.dart';
 import '../../features/technician/presentation/screens/technician_rejected_screen.dart';
 import 'app_routes.dart';
+
+String? technicianRouteForRole(String? role) {
+  switch (role?.trim().toLowerCase()) {
+    case 'technician':
+      return null;
+    case 'customer':
+      return '/customer-home';
+    default:
+      return '/login-email';
+  }
+}
+
+Future<String?> _technicianRouteRedirect() async {
+  final client = Supabase.instance.client;
+  final user = client.auth.currentUser;
+  if (user == null) return '/login-email';
+
+  try {
+    // UI navigation guard only. Database RLS must enforce server authorization.
+    final profile = await client
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle();
+    return technicianRouteForRole(profile?['role']?.toString());
+  } catch (_) {
+    return '/login-email';
+  }
+}
 
 final GoRouter appRouter = GoRouter(
   initialLocation: '/welcome',
@@ -143,7 +174,20 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/technician-home',
       name: AppRoute.technicianHome,
+      redirect: (context, state) => _technicianRouteRedirect(),
       builder: (context, state) => const TechnicianHomeScreen(),
+    ),
+    GoRoute(
+      path: '/technician-profile',
+      name: AppRoute.technicianProfile,
+      redirect: (context, state) => _technicianRouteRedirect(),
+      builder: (context, state) => const TechnicianProfileScreen(),
+    ),
+    GoRoute(
+      path: '/technician-services',
+      name: AppRoute.technicianServices,
+      redirect: (context, state) => _technicianRouteRedirect(),
+      builder: (context, state) => const TechnicianServicesScreen(),
     ),
     GoRoute(
       path: '/technician/:technicianId',
