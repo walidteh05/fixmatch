@@ -1,0 +1,207 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:fixmatch/app/router/app_routes.dart';
+import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/customer/application/customer_address_providers.dart';
+import 'package:fixmatch/features/customer/booking/application/customer_booking_providers.dart';
+import 'package:fixmatch/features/customer/booking/data/customer_booking_repository.dart';
+import 'package:fixmatch/features/customer/booking/domain/booking_models.dart';
+import 'package:fixmatch/features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
+import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_screen.dart';
+import 'package:fixmatch/features/customer/data/customer_address_repository.dart';
+
+const _customerId = '11111111-1111-4111-8111-111111111111';
+const _technicianId = '22222222-2222-4222-8222-222222222222';
+const _categoryId = '33333333-3333-4333-8333-333333333333';
+const _addressId = '44444444-4444-4444-8444-444444444444';
+
+final _user = User.fromJson({
+  'id': _customerId,
+  'app_metadata': <String, dynamic>{},
+  'user_metadata': <String, dynamic>{},
+  'aud': 'authenticated',
+  'created_at': '2026-01-01T00:00:00.000Z',
+});
+
+const _category = BookingServiceCategory(
+  id: _categoryId,
+  name: 'Electrical repair',
+  slug: 'electrical-repair',
+);
+
+const _address = CustomerAddress(
+  id: _addressId,
+  userId: _customerId,
+  label: 'Home',
+  recipientName: 'Test Customer',
+  phone: '0800000000',
+  addressLine: '1 Test Road',
+  subdistrict: 'Test Subdistrict',
+  district: 'Test District',
+  province: 'Test Province',
+  postalCode: '10110',
+  isDefault: true,
+);
+
+void main() {
+  test('request maps to the create_booking RPC contract', () {
+    final scheduledAt = DateTime.utc(2027, 1, 2, 3, 4);
+    final request = CreateBookingRequest(
+      technicianProfileId: _technicianId,
+      serviceCategoryId: _categoryId,
+      addressId: _addressId,
+      scheduledAt: scheduledAt,
+      problemDescription: '  leaking tap  ',
+    );
+
+    expect(request.toRpcParameters(), {
+      'p_technician_profile_id': _technicianId,
+      'p_service_category_id': _categoryId,
+      'p_address_id': _addressId,
+      'p_scheduled_at': '2027-01-02T03:04:00.000Z',
+      'p_problem_description': 'leaking tap',
+    });
+  });
+
+  testWidgets('shows validation errors and does not submit incomplete input', (
+    tester,
+  ) async {
+    final repository = _FakeBookingRepository();
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(repository, router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose a service category.'), findsOneWidget);
+    expect(find.text('Describe the problem to continue.'), findsOneWidget);
+    expect(find.text('Choose an address.'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('chooseBookingDateTimeButton')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Choose a date and time.'), findsOneWidget);
+    expect(repository.createCalls, 0);
+  });
+
+  testWidgets('reviews and submits once, then shows booking confirmation', (
+    tester,
+  ) async {
+    final repository = _FakeBookingRepository();
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(repository, router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('bookingCategory-$_categoryId')),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('bookingProblemField')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('bookingProblemField')),
+      'The kitchen light is not working.',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('bookingAddress-$_addressId')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bookingAddress-$_addressId')));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('chooseBookingDateTimeButton')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chooseBookingDateTimeButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Review your booking'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(find.text('booking-result-1'), findsOneWidget);
+    expect(repository.createCalls, 1);
+    expect(repository.lastRequest?.technicianProfileId, _technicianId);
+    expect(repository.lastRequest?.serviceCategoryId, _categoryId);
+    expect(repository.lastRequest?.addressId, _addressId);
+    expect(
+      repository.lastRequest?.problemDescription,
+      'The kitchen light is not working.',
+    );
+  });
+}
+
+Widget _app(_FakeBookingRepository repository, GoRouter router) =>
+    ProviderScope(
+      overrides: [
+        currentUserProvider.overrideWithValue(_user),
+        customerBookingRepositoryProvider.overrideWithValue(repository),
+        technicianBookingCategoriesProvider.overrideWith(
+          (ref, technicianId) async =>
+              technicianId == _technicianId ? const [_category] : const [],
+        ),
+        customerAddressesProvider.overrideWith(
+          (ref, userId) async =>
+              userId == _customerId ? const [_address] : const [],
+        ),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    );
+
+GoRouter _router() => GoRouter(
+  initialLocation: '/',
+  routes: [
+    GoRoute(
+      path: '/',
+      builder: (context, state) => const CustomerBookingScreen(
+        technicianProfileId: _technicianId,
+        technicianName: 'Test Technician',
+      ),
+    ),
+    GoRoute(
+      path: '/confirmation',
+      name: AppRoute.customerBookingConfirmation,
+      builder: (context, state) => BookingConfirmationScreen(
+        confirmation: state.extra as BookingConfirmation?,
+      ),
+    ),
+  ],
+);
+
+class _FakeBookingRepository implements CustomerBookingRepository {
+  int createCalls = 0;
+  CreateBookingRequest? lastRequest;
+
+  @override
+  Future<List<BookingServiceCategory>> loadTechnicianCategories({
+    required String technicianProfileId,
+  }) async => const [_category];
+
+  @override
+  Future<String> createBooking(CreateBookingRequest request) async {
+    createCalls++;
+    lastRequest = request;
+    return 'booking-result-1';
+  }
+}

@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../data/customer_marketplace_repository.dart';
@@ -259,12 +261,16 @@ class TechnicianDetailScreen extends StatelessWidget {
           child: SizedBox(
             height: 52,
             child: FilledButton.icon(
-              onPressed: onBookPressed,
+              onPressed: onBookPressed ?? () {
+                context.pushNamed<void>(
+                  AppRoute.customerBooking,
+                  pathParameters: {'technicianId': current.profileId},
+                  extra: current,
+                );
+              },
               icon: const Icon(Icons.calendar_month_outlined),
               label: Text(
-                onBookPressed == null
-                    ? 'ระบบจองกำลังพัฒนา'
-                    : 'จองช่าง',
+                'จองช่าง',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,

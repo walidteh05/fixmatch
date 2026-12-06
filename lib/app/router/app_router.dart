@@ -14,6 +14,9 @@ import '../../features/customer/presentation/screens/customer_profile_screen.dar
 import '../../features/customer/presentation/screens/customer_account_profile_screen.dart';
 import '../../features/customer/presentation/screens/technician_detail_screen.dart';
 import '../../features/customer/data/customer_marketplace_repository.dart';
+import '../../features/customer/booking/presentation/screens/customer_booking_screen.dart';
+import '../../features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
+import '../../features/customer/booking/domain/booking_models.dart';
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
@@ -199,6 +202,36 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => TechnicianDetailScreen(
         technician: state.extra is RecommendedTechnician
             ? state.extra! as RecommendedTechnician
+            : null,
+      ),
+    ),
+    GoRoute(
+      path: '/customer/technician/:technicianId/book',
+      name: AppRoute.customerBooking,
+      redirect: (context, state) =>
+          Supabase.instance.client.auth.currentSession == null
+          ? '/login-email'
+          : null,
+      builder: (context, state) {
+        final technician = state.extra is RecommendedTechnician
+            ? state.extra! as RecommendedTechnician
+            : null;
+        return CustomerBookingScreen(
+          technicianProfileId: state.pathParameters['technicianId']!,
+          technicianName: technician?.fullName ?? 'Technician',
+        );
+      },
+    ),
+    GoRoute(
+      path: '/customer/booking/confirmation',
+      name: AppRoute.customerBookingConfirmation,
+      redirect: (context, state) =>
+          Supabase.instance.client.auth.currentSession == null
+          ? '/login-email'
+          : null,
+      builder: (context, state) => BookingConfirmationScreen(
+        confirmation: state.extra is BookingConfirmation
+            ? state.extra! as BookingConfirmation
             : null,
       ),
     ),
