@@ -139,7 +139,7 @@ void main() {
 
     await tester.tap(find.text('Bookings'));
     await tester.pumpAndSettle();
-    expect(find.text('\u0e01\u0e32\u0e23\u0e08\u0e2d\u0e07'), findsOneWidget);
+    expect(find.text('Sign in to view bookings'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();

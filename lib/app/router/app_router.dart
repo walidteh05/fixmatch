@@ -17,6 +17,7 @@ import '../../features/customer/data/customer_marketplace_repository.dart';
 import '../../features/customer/booking/presentation/screens/customer_booking_screen.dart';
 import '../../features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
 import '../../features/customer/booking/domain/booking_models.dart';
+import '../../features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
@@ -173,6 +174,17 @@ final GoRouter appRouter = GoRouter(
           ? '/login-email'
           : null,
       builder: (context, state) => const CustomerHomeScreen(initialTab: 2),
+    ),
+    GoRoute(
+      path: '/customer/bookings/:bookingId',
+      name: AppRoute.customerBookingDetail,
+      redirect: (context, state) =>
+          Supabase.instance.client.auth.currentSession == null
+          ? '/login-email'
+          : null,
+      builder: (context, state) => CustomerBookingDetailScreen(
+        bookingId: state.pathParameters['bookingId']!,
+      ),
     ),
     GoRoute(
       path: '/technician-home',

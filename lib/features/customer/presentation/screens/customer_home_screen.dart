@@ -8,6 +8,7 @@ import '../../../../app/theme/app_text_styles.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../application/customer_marketplace_providers.dart';
 import '../../data/customer_marketplace_repository.dart';
+import '../../booking_history/presentation/screens/customer_booking_history_screen.dart';
 
 import 'package:fixmatch/core/widgets/auth_primary_button.dart';
 
@@ -210,11 +211,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
       );
     }
     if (_selectedTab == 2) {
-      return _buildPlaceholderPage(
-        icon: Icons.calendar_month_outlined,
-        title: 'การจอง',
-        message: 'เมื่อเริ่มจองบริการ รายการจองของคุณจะแสดงที่นี่',
-      );
+      return const CustomerBookingHistoryView();
     }
     return _buildPlaceholderPage(
       icon: Icons.person_outline_rounded,
