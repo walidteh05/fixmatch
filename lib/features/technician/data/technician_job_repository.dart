@@ -1,9 +1,48 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/technician_job.dart';
+import '../domain/technician_job_detail.dart';
 
 abstract interface class TechnicianJobRepository {
   Future<List<TechnicianJob>> load({required String technicianProfileId});
+
+  Future<TechnicianJobDetail?> loadDetail({required String bookingId});
+
+  Future<TechnicianBookingTransition> transition({
+    required String bookingId,
+    required TechnicianJobStatus targetStatus,
+    TechnicianRejectionReason? rejectionReason,
+  });
+}
+
+class TechnicianBookingTransition {
+  const TechnicianBookingTransition({
+    required this.bookingId,
+    required this.status,
+    required this.statusUpdatedAt,
+  });
+
+  final String bookingId;
+  final TechnicianJobStatus status;
+  final DateTime statusUpdatedAt;
+
+  factory TechnicianBookingTransition.fromJson(Map<String, dynamic> json) {
+    final bookingId = json['booking_id'];
+    final status = json['status'];
+    final updatedAt = json['status_updated_at'];
+    if (bookingId is! String || status is! String || updatedAt is! String) {
+      throw const FormatException('Invalid booking transition response.');
+    }
+    final parsedUpdatedAt = DateTime.tryParse(updatedAt);
+    if (parsedUpdatedAt == null) {
+      throw const FormatException('Invalid booking transition timestamp.');
+    }
+    return TechnicianBookingTransition(
+      bookingId: bookingId,
+      status: TechnicianJobStatus.fromDatabase(status),
+      statusUpdatedAt: parsedUpdatedAt,
+    );
+  }
 }
 
 class SupabaseTechnicianJobRepository implements TechnicianJobRepository {
@@ -37,5 +76,63 @@ class SupabaseTechnicianJobRepository implements TechnicianJobRepository {
         .order('created_at', ascending: false);
 
     return response.map(TechnicianJob.fromRow).toList(growable: false);
+  }
+
+  @override
+  Future<TechnicianJobDetail?> loadDetail({required String bookingId}) async {
+    if (_currentUserId() == null) {
+      throw StateError('A signed-in technician is required.');
+    }
+    final response = await _client.rpc(
+      'get_booking_details',
+      params: {'p_booking_id': bookingId},
+    );
+    if (response == null) return null;
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException('Invalid booking detail response.');
+    }
+    final detail = TechnicianJobDetail.fromJson(response);
+    if (detail.bookingId != bookingId) {
+      throw const FormatException('Booking detail ID does not match request.');
+    }
+    return detail;
+  }
+
+  @override
+  Future<TechnicianBookingTransition> transition({
+    required String bookingId,
+    required TechnicianJobStatus targetStatus,
+    TechnicianRejectionReason? rejectionReason,
+  }) async {
+    if (_currentUserId() == null) {
+      throw StateError('A signed-in technician is required.');
+    }
+    if (targetStatus == TechnicianJobStatus.accepted) {
+      if (rejectionReason != null) {
+        throw ArgumentError('Accept does not accept a reason code.');
+      }
+    } else if (targetStatus != TechnicianJobStatus.rejected ||
+        rejectionReason == null) {
+      throw ArgumentError('Only pending bookings can be accepted or rejected.');
+    }
+
+    final response = await _client.rpc(
+      'transition_booking',
+      params: {
+        'p_booking_id': bookingId,
+        'p_target_status': targetStatus.databaseValue,
+        'p_reason_code': rejectionReason?.databaseValue,
+      },
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException('Invalid booking transition response.');
+    }
+    final result = TechnicianBookingTransition.fromJson(response);
+    if (result.bookingId != bookingId || result.status != targetStatus) {
+      throw const FormatException(
+        'Booking transition response does not match request.',
+      );
+    }
+    return result;
   }
 }

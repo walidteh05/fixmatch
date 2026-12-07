@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
 import 'package:fixmatch/features/technician/domain/technician_job.dart';
+import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_jobs_screen.dart';
 import 'package:fixmatch/features/technician/technician_providers.dart';
 
@@ -164,4 +165,15 @@ class _FakeTechnicianJobRepository implements TechnicianJobRepository {
     }
     return jobs;
   }
+
+  @override
+  Future<TechnicianJobDetail?> loadDetail({required String bookingId}) async =>
+      null;
+
+  @override
+  Future<TechnicianBookingTransition> transition({
+    required String bookingId,
+    required TechnicianJobStatus targetStatus,
+    TechnicianRejectionReason? rejectionReason,
+  }) => throw UnimplementedError();
 }

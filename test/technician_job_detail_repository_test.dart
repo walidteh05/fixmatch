@@ -1,0 +1,254 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
+import 'package:fixmatch/features/technician/domain/technician_job.dart';
+import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
+
+const _technicianId = '11111111-1111-4111-8111-111111111111';
+const _bookingId = '22222222-2222-4222-8222-222222222222';
+const _categoryId = '33333333-3333-4333-8333-333333333333';
+
+void main() {
+  group('TechnicianJobDetail parsing', () {
+    test('parses details and a nullable address', () {
+      final detail = TechnicianJobDetail.fromJson(_detailJson());
+      expect(detail.bookingId, _bookingId);
+      expect(detail.status, TechnicianJobStatus.pending);
+      expect(detail.problemDescription, 'Leaking sink');
+      expect(detail.address, isNull);
+    });
+
+    test('parses an address returned by the RPC', () {
+      final detail = TechnicianJobDetail.fromJson(
+        _detailJson()
+          ..['address'] = {
+            'label': 'Home',
+            'recipient_name': 'Sam',
+            'phone': '0800000000',
+            'address_line': '12 Main Road',
+            'subdistrict': null,
+            'district': 'Central',
+            'province': 'Bangkok',
+            'postal_code': '10000',
+            'additional_details': null,
+          },
+      );
+      expect(detail.address?.label, 'Home');
+      expect(detail.address?.phone, '0800000000');
+      expect(detail.address?.subdistrict, isNull);
+    });
+
+    test('rejects malformed detail payload and unsupported reason code', () {
+      expect(
+        () => TechnicianJobDetail.fromJson({'booking_id': _bookingId}),
+        throwsFormatException,
+      );
+      expect(
+        () => TechnicianRejectionReason.fromDatabase('free text'),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('SupabaseTechnicianJobRepository detail/action RPCs', () {
+    test('calls get_booking_details with its named parameter', () async {
+      final requests = <http.Request>[];
+      final client = _client((request) async {
+        requests.add(request);
+        return _response(request, _detailJson());
+      });
+      addTearDown(client.dispose);
+      final repository = _repository(client);
+
+      final detail = await repository.loadDetail(bookingId: _bookingId);
+
+      expect(detail?.bookingId, _bookingId);
+      expect(requests.single.method, 'POST');
+      expect(requests.single.url.path, '/rest/v1/rpc/get_booking_details');
+      expect(jsonDecode(requests.single.body), {'p_booking_id': _bookingId});
+    });
+
+    test(
+      'preserves 42501 for an unavailable or inaccessible booking',
+      () async {
+        final client = _client(
+          (request) async => http.Response(
+            jsonEncode({
+              'code': '42501',
+              'message': 'Booking is unavailable for this caller',
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        );
+        addTearDown(client.dispose);
+
+        await expectLater(
+          _repository(client).loadDetail(bookingId: _bookingId),
+          throwsA(
+            isA<PostgrestException>().having(
+              (error) => error.code,
+              'SQLSTATE',
+              '42501',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'accepts pending booking with null reason and parses response',
+      () async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
+          requests.add(request);
+          return _response(request, _transitionJson('accepted'));
+        });
+        addTearDown(client.dispose);
+
+        final transition = await _repository(client).transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.accepted,
+        );
+
+        expect(transition.status, TechnicianJobStatus.accepted);
+        expect(requests.single.url.path, '/rest/v1/rpc/transition_booking');
+        expect(jsonDecode(requests.single.body), {
+          'p_booking_id': _bookingId,
+          'p_target_status': 'accepted',
+          'p_reason_code': null,
+        });
+      },
+    );
+
+    for (final reason in TechnicianRejectionReason.values) {
+      test('rejects with ${reason.databaseValue}', () async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
+          requests.add(request);
+          return _response(request, _transitionJson('rejected'));
+        });
+        addTearDown(client.dispose);
+
+        final transition = await _repository(client).transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.rejected,
+          rejectionReason: reason,
+        );
+
+        expect(transition.status, TechnicianJobStatus.rejected);
+        expect(jsonDecode(requests.single.body), {
+          'p_booking_id': _bookingId,
+          'p_target_status': 'rejected',
+          'p_reason_code': reason.databaseValue,
+        });
+      });
+    }
+
+    test('rejects invalid transition arguments before sending RPC', () async {
+      var calls = 0;
+      final client = _client((request) async {
+        calls++;
+        return _response(request, _transitionJson('accepted'));
+      });
+      addTearDown(client.dispose);
+      final repository = _repository(client);
+
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.rejected,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.accepted,
+          rejectionReason: TechnicianRejectionReason.other,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.completed,
+        ),
+        throwsArgumentError,
+      );
+      expect(calls, 0);
+    });
+
+    test(
+      'surfaces RPC failure without claiming the transition succeeded',
+      () async {
+        final client = _client(
+          (request) async => http.Response(
+            jsonEncode({
+              'code': '42501',
+              'message': 'transition not permitted',
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        );
+        addTearDown(client.dispose);
+
+        await expectLater(
+          _repository(client).transition(
+            bookingId: _bookingId,
+            targetStatus: TechnicianJobStatus.accepted,
+          ),
+          throwsA(isA<PostgrestException>()),
+        );
+      },
+    );
+  });
+}
+
+SupabaseClient _client(Future<http.Response> Function(http.Request) handler) =>
+    SupabaseClient(
+      'http://localhost:54321',
+      'test-key',
+      httpClient: MockClient(handler),
+    );
+
+SupabaseTechnicianJobRepository _repository(SupabaseClient client) =>
+    SupabaseTechnicianJobRepository(client, currentUserId: () => _technicianId);
+
+Map<String, dynamic> _detailJson() => {
+  'booking_id': _bookingId,
+  'service_category_id': _categoryId,
+  'scheduled_at': '2026-12-10T10:00:00+00:00',
+  'problem_description': 'Leaking sink',
+  'status': 'pending',
+  'rejection_reason_code': null,
+  'cancellation_reason_code': null,
+  'accepted_at': null,
+  'rejected_at': null,
+  'cancelled_at': null,
+  'started_at': null,
+  'completed_at': null,
+  'status_updated_at': '2026-12-08T10:00:00+00:00',
+  'address': null,
+};
+
+Map<String, dynamic> _transitionJson(String status) => {
+  'booking_id': _bookingId,
+  'status': status,
+  'status_updated_at': '2026-12-08T11:00:00+00:00',
+};
+
+http.Response _response(http.Request request, Object body) => http.Response(
+  jsonEncode(body),
+  200,
+  headers: {'content-type': 'application/json'},
+  request: request,
+);

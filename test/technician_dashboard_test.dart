@@ -13,6 +13,7 @@ import 'package:fixmatch/features/technician/data/technician_job_repository.dart
 import 'package:fixmatch/features/technician/data/technician_profile_repository.dart';
 import 'package:fixmatch/features/technician/data/technician_services_repository.dart';
 import 'package:fixmatch/features/technician/domain/technician_job.dart';
+import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_home_screen.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_jobs_screen.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_services_screen.dart';
@@ -463,4 +464,15 @@ class _DashboardJobsRepository implements TechnicianJobRepository {
       createdAt: DateTime.utc(2026, 12, 8),
     ),
   ];
+
+  @override
+  Future<TechnicianJobDetail?> loadDetail({required String bookingId}) async =>
+      null;
+
+  @override
+  Future<TechnicianBookingTransition> transition({
+    required String bookingId,
+    required TechnicianJobStatus targetStatus,
+    TechnicianRejectionReason? rejectionReason,
+  }) => throw UnimplementedError();
 }

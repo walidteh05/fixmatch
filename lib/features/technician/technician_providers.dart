@@ -6,6 +6,7 @@ import 'data/technician_profile_repository.dart';
 import 'data/technician_services_repository.dart';
 import 'data/technician_job_repository.dart';
 import 'domain/technician_job.dart';
+import 'domain/technician_job_detail.dart';
 
 final technicianRegistrationRepositoryProvider =
     Provider<TechnicianRegistrationRepository>(
@@ -45,4 +46,11 @@ final technicianJobsProvider =
       return ref
           .watch(technicianJobRepositoryProvider)
           .load(technicianProfileId: profileId);
+    });
+
+final technicianJobDetailProvider =
+    FutureProvider.family<TechnicianJobDetail?, String>((ref, bookingId) {
+      return ref
+          .watch(technicianJobRepositoryProvider)
+          .loadDetail(bookingId: bookingId);
     });

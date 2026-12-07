@@ -98,18 +98,21 @@ class _JobsList extends StatelessWidget {
               title: 'New',
               jobs: newJobs,
               emptyMessage: 'No new requests.',
+              onJobTap: _openJob,
             ),
             const SizedBox(height: 24),
             _JobSection(
               title: 'Active',
               jobs: activeJobs,
               emptyMessage: 'No active jobs.',
+              onJobTap: _openJob,
             ),
             const SizedBox(height: 24),
             _JobSection(
               title: 'History',
               jobs: historyJobs,
               emptyMessage: 'No past jobs.',
+              onJobTap: _openJob,
             ),
           ],
         ],
@@ -128,6 +131,13 @@ class _JobsList extends StatelessWidget {
           ? secondDate.compareTo(firstDate)
           : a.scheduledAt.compareTo(b.scheduledAt);
     });
+
+  void _openJob(BuildContext context, TechnicianJob job) {
+    context.pushNamed(
+      AppRoute.technicianJobDetail,
+      pathParameters: {'bookingId': job.id},
+    );
+  }
 }
 
 class _JobSection extends StatelessWidget {
@@ -135,11 +145,13 @@ class _JobSection extends StatelessWidget {
     required this.title,
     required this.jobs,
     required this.emptyMessage,
+    required this.onJobTap,
   });
 
   final String title;
   final List<TechnicianJob> jobs;
   final String emptyMessage;
+  final void Function(BuildContext context, TechnicianJob job) onJobTap;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -154,7 +166,7 @@ class _JobSection extends StatelessWidget {
         )
       else
         for (final job in jobs) ...[
-          TechnicianJobCard(job: job),
+          TechnicianJobCard(job: job, onTap: () => onJobTap(context, job)),
           const SizedBox(height: 12),
         ],
     ],
