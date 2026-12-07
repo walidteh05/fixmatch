@@ -21,6 +21,7 @@ import '../../features/customer/booking_history/presentation/screens/customer_bo
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
+import '../../features/technician/presentation/screens/technician_jobs_screen.dart';
 import '../../features/technician/presentation/screens/technician_profile_screen.dart';
 import '../../features/technician/presentation/screens/technician_services_screen.dart';
 import '../../features/technician/presentation/screens/technician_rejected_screen.dart';
@@ -203,6 +204,12 @@ final GoRouter appRouter = GoRouter(
       name: AppRoute.technicianServices,
       redirect: (context, state) => _technicianRouteRedirect(),
       builder: (context, state) => const TechnicianServicesScreen(),
+    ),
+    GoRoute(
+      path: '/technician-jobs',
+      name: AppRoute.technicianJobs,
+      redirect: (context, state) => _technicianRouteRedirect(),
+      builder: (context, state) => const TechnicianJobsScreen(),
     ),
     GoRoute(
       path: '/technician/:technicianId',

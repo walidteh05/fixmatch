@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'data/technician_registration_repository.dart';
 import 'data/technician_profile_repository.dart';
 import 'data/technician_services_repository.dart';
+import 'data/technician_job_repository.dart';
+import 'domain/technician_job.dart';
 
 final technicianRegistrationRepositoryProvider =
     Provider<TechnicianRegistrationRepository>(
@@ -32,4 +34,15 @@ final technicianServicesProvider =
       return ref
           .watch(technicianServicesRepositoryProvider)
           .load(profileId: profileId);
+    });
+
+final technicianJobRepositoryProvider = Provider<TechnicianJobRepository>(
+  (_) => SupabaseTechnicianJobRepository(Supabase.instance.client),
+);
+
+final technicianJobsProvider =
+    FutureProvider.family<List<TechnicianJob>, String>((ref, profileId) {
+      return ref
+          .watch(technicianJobRepositoryProvider)
+          .load(technicianProfileId: profileId);
     });

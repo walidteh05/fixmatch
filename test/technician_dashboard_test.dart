@@ -9,9 +9,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
 import 'package:fixmatch/features/technician/data/technician_profile_repository.dart';
 import 'package:fixmatch/features/technician/data/technician_services_repository.dart';
+import 'package:fixmatch/features/technician/domain/technician_job.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_home_screen.dart';
+import 'package:fixmatch/features/technician/presentation/screens/technician_jobs_screen.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_services_screen.dart';
 import 'package:fixmatch/features/technician/technician_providers.dart';
 
@@ -95,7 +98,7 @@ void main() {
   );
 
   testWidgets(
-    'disabled business destinations do not navigate; Profile uses existing route name',
+    'Jobs opens its named route and Home and Profile navigation still work',
     (tester) async {
       final user = _technicianUser();
       final repository = _DashboardProfileRepository();
@@ -105,7 +108,13 @@ void main() {
         routes: [
           GoRoute(
             path: '/',
+            name: AppRoute.technicianHome,
             builder: (context, state) => const TechnicianHomeScreen(),
+          ),
+          GoRoute(
+            path: '/technician-jobs',
+            name: AppRoute.technicianJobs,
+            builder: (context, state) => const TechnicianJobsScreen(),
           ),
           GoRoute(
             path: '/profile',
@@ -116,12 +125,16 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
+      expect(router.namedLocation(AppRoute.technicianJobs), '/technician-jobs');
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             currentUserProvider.overrideWithValue(user),
             technicianProfileRepositoryProvider.overrideWithValue(repository),
             technicianServicesRepositoryProvider.overrideWithValue(services),
+            technicianJobRepositoryProvider.overrideWithValue(
+              _DashboardJobsRepository(),
+            ),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -130,8 +143,14 @@ void main() {
 
       expect(find.text('Jobs'), findsOneWidget);
       await tester.tap(find.text('Jobs'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('My Jobs'), findsOneWidget);
+      expect(find.text('Air conditioning'), findsOneWidget);
       expect(find.text('หน้าโปรไฟล์'), findsNothing);
+
+      await tester.tap(find.text('Home').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(TechnicianHomeScreen), findsOneWidget);
 
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
@@ -428,4 +447,20 @@ class _DashboardProfileRepository implements TechnicianProfileRepository {
 
   @override
   Future<void> removeAvatar({required String profileId}) async {}
+}
+
+class _DashboardJobsRepository implements TechnicianJobRepository {
+  @override
+  Future<List<TechnicianJob>> load({
+    required String technicianProfileId,
+  }) async => [
+    TechnicianJob(
+      id: 'booking-dashboard-job',
+      serviceCategoryId: _plumbingId,
+      serviceCategoryName: 'Air conditioning',
+      scheduledAt: DateTime.utc(2026, 12, 10, 10),
+      status: TechnicianJobStatus.accepted,
+      createdAt: DateTime.utc(2026, 12, 8),
+    ),
+  ];
 }

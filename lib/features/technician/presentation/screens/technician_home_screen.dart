@@ -10,6 +10,7 @@ import '../../data/technician_profile_repository.dart';
 import '../../data/technician_services_repository.dart';
 import '../../technician_providers.dart';
 import '../widgets/technician_avatar.dart';
+import '../widgets/technician_bottom_navigation.dart';
 
 class TechnicianHomeScreen extends ConsumerWidget {
   const TechnicianHomeScreen({super.key});
@@ -63,8 +64,10 @@ class TechnicianHomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
-            _TechnicianBottomNavigation(
-              selected: _TechnicianTab.home,
+            TechnicianBottomNavigation(
+              selected: TechnicianBottomNavTab.home,
+              onHome: () => context.goNamed(AppRoute.technicianHome),
+              onJobs: () => context.pushNamed(AppRoute.technicianJobs),
               onProfile: () => context.pushNamed(AppRoute.technicianProfile),
             ),
           ],
@@ -697,119 +700,6 @@ class _DashboardCard extends StatelessWidget {
         side: const BorderSide(color: AppColors.border),
       ),
       child: Padding(padding: padding, child: child),
-    );
-  }
-}
-
-enum _TechnicianTab { home, profile }
-
-class _TechnicianBottomNavigation extends StatelessWidget {
-  const _TechnicianBottomNavigation({
-    required this.selected,
-    required this.onProfile,
-  });
-
-  final _TechnicianTab selected;
-  final VoidCallback onProfile;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          height: 64,
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: AppColors.border)),
-          ),
-          child: Row(
-            children: [
-              _BottomNavigationItem(
-                label: 'Home',
-                icon: Icons.home_outlined,
-                selected: selected == _TechnicianTab.home,
-                enabled: true,
-              ),
-              const _BottomNavigationItem(
-                label: 'Jobs',
-                icon: Icons.work_outline_rounded,
-                enabled: false,
-              ),
-              const _BottomNavigationItem(
-                label: 'Messages',
-                icon: Icons.chat_bubble_outline_rounded,
-                enabled: false,
-              ),
-              const _BottomNavigationItem(
-                label: 'Earnings',
-                icon: Icons.account_balance_wallet_outlined,
-                enabled: false,
-              ),
-              _BottomNavigationItem(
-                label: 'Profile',
-                icon: Icons.person_outline_rounded,
-                selected: selected == _TechnicianTab.profile,
-                enabled: true,
-                onTap: onProfile,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomNavigationItem extends StatelessWidget {
-  const _BottomNavigationItem({
-    required this.label,
-    required this.icon,
-    required this.enabled,
-    this.selected = false,
-    this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool enabled;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? AppColors.primary : AppColors.textSecondary;
-    return Expanded(
-      child: Semantics(
-        button: enabled && onTap != null,
-        enabled: enabled,
-        label: enabled ? label : '$label ยังไม่พร้อมใช้งาน',
-        child: Opacity(
-          opacity: enabled ? 1 : .42,
-          child: InkWell(
-            onTap: enabled ? onTap : null,
-            child: SizedBox.expand(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, color: color, size: 22),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 10,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
