@@ -67,7 +67,8 @@ BEGIN
     address_label_snapshot,address_recipient_name_snapshot,address_phone_snapshot,
     address_line_snapshot,address_subdistrict_snapshot,address_district_snapshot,
     address_province_snapshot,address_postal_code_snapshot,scheduled_at,
-    problem_description,status,created_at,status_updated_at
+    problem_description,status,accepted_at,started_at,completed_at,
+    created_at,status_updated_at
   ) VALUES (
     '98700000-0000-4000-8000-000000000001',
     '98500000-0000-4000-8000-000000000001',
@@ -76,6 +77,7 @@ BEGIN
     'Fixture Home','History Customer A','0800000201','1 History Road',
     'History Subdistrict','History District','History Province','10201',
     pg_catalog.now()+interval '2 days','Pending history fixture','pending',
+    NULL,NULL,NULL,
     pg_catalog.now()-interval '2 days',pg_catalog.now()-interval '2 days'
   ), (
     '98700000-0000-4000-8000-000000000002',
@@ -85,6 +87,8 @@ BEGIN
     'Fixture Home','History Customer A','0800000201','1 History Road',
     'History Subdistrict','History District','History Province','10201',
     pg_catalog.now()-interval '1 day','Completed history fixture','completed',
+    pg_catalog.now()-interval '3 days',pg_catalog.now()-interval '2 days',
+    pg_catalog.now()-interval '12 hours',
     pg_catalog.now()-interval '4 days',pg_catalog.now()-interval '12 hours'
   ), (
     '98700000-0000-4000-8000-000000000003',
@@ -94,14 +98,9 @@ BEGIN
     'Fixture Home','History Customer B','0800000202','2 History Road',
     'History Subdistrict','History District','History Province','10202',
     pg_catalog.now()+interval '3 days','Customer B private fixture','pending',
+    NULL,NULL,NULL,
     pg_catalog.now()-interval '1 day',pg_catalog.now()-interval '1 day'
   );
-
-  UPDATE public.bookings
-  SET accepted_at=pg_catalog.now()-interval '3 days',
-      started_at=pg_catalog.now()-interval '2 days',
-      completed_at=pg_catalog.now()-interval '12 hours'
-  WHERE id='98700000-0000-4000-8000-000000000002';
 END;
 $fixture$;
 SELECT pass('collision-guarded synthetic customer, technician, category and booking fixtures created');
