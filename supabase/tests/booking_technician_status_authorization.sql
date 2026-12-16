@@ -88,14 +88,14 @@ BEGIN
 
   INSERT INTO public.addresses
     (id, user_id, label, recipient_name, phone, address_line,
-     subdistrict, district, province, postal_code, is_default)
+     subdistrict, district, province, postal_code, latitude, longitude, is_default)
   VALUES
     (v_customer_address, v_customer, 'Status Fixture', 'Status Customer',
      '0800007601', '1 Status Test Road', 'Test Subdistrict', 'Test District',
-     'Test Province', '10760', true),
+     'Test Province', '10760', 13.7563, 100.5018, true),
     (v_other_address, v_other_customer, 'Status Fixture', 'Status Other Customer',
      '0800007602', '2 Status Test Road', 'Test Subdistrict', 'Test District',
-     'Test Province', '10761', true);
+     'Test Province', '10761', 13.7500, 100.5000, true);
 
   PERFORM pg_catalog.set_config('request.jwt.claim.sub', v_customer::text, true);
   FOR v_fixture IN
@@ -185,6 +185,8 @@ BEGIN
       address_province_snapshot = NULL,
       address_postal_code_snapshot = NULL,
       address_additional_details_snapshot = NULL,
+      address_latitude_snapshot = NULL,
+      address_longitude_snapshot = NULL,
       pii_redacted_at = pg_catalog.now()
   WHERE id = v_booking_id;
 

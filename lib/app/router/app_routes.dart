@@ -13,6 +13,7 @@ class AppRoute {
   static const String pendingApproval = 'pendingApproval';
   static const String forgotPassword = 'forgotPassword';
   static const String customerHome = 'customerHome';
+  static const String customerExplore = 'customerExplore';
   static const String technicianHome = 'technicianHome';
   static const String technicianProfile = 'technicianProfile';
   static const String technicianServices = 'technicianServices';

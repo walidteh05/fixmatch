@@ -127,6 +127,32 @@ void main() {
       },
     );
 
+    for (final target in [
+      TechnicianJobStatus.inProgress,
+      TechnicianJobStatus.completed,
+    ]) {
+      test('sends ${target.databaseValue} with no reason code', () async {
+        final requests = <http.Request>[];
+        final client = _client((request) async {
+          requests.add(request);
+          return _response(request, _transitionJson(target.databaseValue));
+        });
+        addTearDown(client.dispose);
+
+        final transition = await _repository(client)
+            .transition(bookingId: _bookingId, targetStatus: target);
+
+        expect(transition.status, target);
+        expect(requests.single.method, 'POST');
+        expect(requests.single.url.path, '/rest/v1/rpc/transition_booking');
+        expect(jsonDecode(requests.single.body), {
+          'p_booking_id': _bookingId,
+          'p_target_status': target.databaseValue,
+          'p_reason_code': null,
+        });
+      });
+    }
+
     for (final reason in TechnicianRejectionReason.values) {
       test('rejects with ${reason.databaseValue}', () async {
         final requests = <http.Request>[];
@@ -155,7 +181,11 @@ void main() {
       var calls = 0;
       final client = _client((request) async {
         calls++;
-        return _response(request, _transitionJson('accepted'));
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        return _response(
+          request,
+          _transitionJson(body['p_target_status'] as String),
+        );
       });
       addTearDown(client.dispose);
       final repository = _repository(client);
@@ -178,7 +208,7 @@ void main() {
       await expectLater(
         repository.transition(
           bookingId: _bookingId,
-          targetStatus: TechnicianJobStatus.completed,
+          targetStatus: TechnicianJobStatus.cancelled,
         ),
         throwsArgumentError,
       );

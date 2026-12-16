@@ -1,23 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
+import '../../../../auth/application/auth_providers.dart';
 import '../../application/customer_booking_history_providers.dart';
 import '../../domain/customer_booking_history_models.dart';
 import '../widgets/customer_booking_status_badge.dart';
 
-class CustomerBookingDetailScreen extends ConsumerWidget {
+class CustomerBookingDetailScreen extends ConsumerStatefulWidget {
   const CustomerBookingDetailScreen({required this.bookingId, super.key});
 
   final String bookingId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = customerBookingDetailProvider(bookingId);
-    final detail = ref.watch(provider);
+  ConsumerState<CustomerBookingDetailScreen> createState() =>
+      _CustomerBookingDetailScreenState();
+}
+
+class _CustomerBookingDetailScreenState
+    extends ConsumerState<CustomerBookingDetailScreen> {
+  bool _submitting = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    final detailProvider = customerBookingDetailProvider(widget.bookingId);
+    final detail = ref.watch(detailProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Booking details')),
+      backgroundColor: AppColors.customerBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.customerBackground,
+        title: const Text('Booking details'),
+      ),
       body: SafeArea(
         child: detail.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -26,7 +42,7 @@ class CustomerBookingDetailScreen extends ConsumerWidget {
             message: 'Check your connection and try again.',
             action: TextButton.icon(
               key: const ValueKey('retryCustomerBookingDetail'),
-              onPressed: () => ref.invalidate(provider),
+              onPressed: () => ref.invalidate(detailProvider),
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Retry'),
             ),
@@ -36,17 +52,93 @@ class CustomerBookingDetailScreen extends ConsumerWidget {
                   title: 'Booking unavailable',
                   message: 'This booking could not be found.',
                 )
-              : _BookingDetails(booking: booking),
+              : _BookingDetails(
+                  booking: booking,
+                  canCancel: user != null && booking.status.canCustomerCancel,
+                  submitting: _submitting,
+                  onCancel: _submitting ? null : _confirmCancel,
+                ),
         ),
       ),
     );
   }
+
+  Future<void> _confirmCancel() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel booking?'),
+        content: const Text('This booking will be cancelled.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep booking'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirmCustomerBookingCancellation'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _submitting) return;
+
+    setState(() => _submitting = true);
+    final detailProvider = customerBookingDetailProvider(widget.bookingId);
+    try {
+      await ref
+          .read(customerBookingHistoryRepositoryProvider)
+          .cancelBooking(bookingId: widget.bookingId);
+      await _refresh(detailProvider);
+      if (mounted) _showMessage('Booking cancelled.');
+    } catch (error) {
+      await _refresh(detailProvider);
+      if (mounted) {
+        _showMessage(
+          error is PostgrestException && error.code == '42501'
+              ? 'Booking changed or can no longer be cancelled. Latest status loaded.'
+              : 'Could not cancel this booking. Latest status loaded.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _refresh(
+    FutureProvider<CustomerBookingHistoryItem?> detailProvider,
+  ) async {
+    try {
+      await Future.wait([
+        ref.refresh(detailProvider.future),
+        if (ref.read(currentUserProvider) case final user?)
+          ref.refresh(customerBookingHistoryProvider(user.id).future),
+      ]);
+    } catch (_) {
+      // Providers expose refreshed data or their latest error state.
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 }
 
 class _BookingDetails extends StatelessWidget {
-  const _BookingDetails({required this.booking});
+  const _BookingDetails({
+    required this.booking,
+    required this.canCancel,
+    required this.submitting,
+    required this.onCancel,
+  });
 
   final CustomerBookingHistoryItem booking;
+  final bool canCancel;
+  final bool submitting;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +176,19 @@ class _BookingDetails extends StatelessWidget {
         ),
         if (reason != null && reason.trim().isNotEmpty)
           _DetailRow(label: 'Update', value: reason),
+        if (canCancel) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            key: const ValueKey('cancelCustomerBooking'),
+            onPressed: onCancel,
+            child: submitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Cancel booking'),
+          ),
+        ],
       ],
     );
   }
@@ -132,7 +237,11 @@ class _DetailMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.event_busy_outlined, size: 48, color: AppColors.primary),
+          Icon(
+            Icons.event_busy_outlined,
+            size: 48,
+            color: AppColors.customerNavy,
+          ),
           const SizedBox(height: 14),
           Text(title, style: AppTextStyles.headingSmall),
           const SizedBox(height: 8),

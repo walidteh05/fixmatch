@@ -107,13 +107,15 @@ class SupabaseTechnicianJobRepository implements TechnicianJobRepository {
     if (_currentUserId() == null) {
       throw StateError('A signed-in technician is required.');
     }
-    if (targetStatus == TechnicianJobStatus.accepted) {
-      if (rejectionReason != null) {
-        throw ArgumentError('Accept does not accept a reason code.');
-      }
-    } else if (targetStatus != TechnicianJobStatus.rejected ||
-        rejectionReason == null) {
-      throw ArgumentError('Only pending bookings can be accepted or rejected.');
+    final validTarget = switch (targetStatus) {
+      TechnicianJobStatus.accepted ||
+      TechnicianJobStatus.inProgress ||
+      TechnicianJobStatus.completed => rejectionReason == null,
+      TechnicianJobStatus.rejected => rejectionReason != null,
+      TechnicianJobStatus.pending || TechnicianJobStatus.cancelled => false,
+    };
+    if (!validTarget) {
+      throw ArgumentError('Invalid technician booking transition.');
     }
 
     final response = await _client.rpc(

@@ -94,9 +94,54 @@ void main() {
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.accepted),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Accepted'), findsOneWidget);
     expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
     expect(find.byKey(const ValueKey('rejectTechnicianBooking')), findsNothing);
     expect(find.text('Service address'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _detailApp(_FakeRepository()..status = TechnicianJobStatus.inProgress),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('In progress'), findsOneWidget);
+    await _scrollDetailToActions(tester);
+    expect(
+      find.byKey(const ValueKey('completeTechnicianWork')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('startTechnicianWork')), findsNothing);
+  });
+
+  testWidgets('accepted work can start and in-progress work can complete', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()..status = TechnicianJobStatus.accepted;
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+    expect(find.text('Accepted'), findsOneWidget);
+    await _scrollDetailToActions(tester);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('startTechnicianWork')),
+    );
+    await tester.tap(find.byKey(const ValueKey('startTechnicianWork')));
+    await tester.pumpAndSettle();
+    expect(repository.transitionTarget, TechnicianJobStatus.inProgress);
+    expect(repository.status, TechnicianJobStatus.inProgress);
+    await _scrollDetailToActions(tester);
+    expect(
+      find.byKey(const ValueKey('completeTechnicianWork')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('completeTechnicianWork')),
+    );
+    await tester.tap(find.byKey(const ValueKey('completeTechnicianWork')));
+    await tester.pumpAndSettle();
+    expect(repository.transitionTarget, TechnicianJobStatus.completed);
+    expect(repository.status, TechnicianJobStatus.completed);
+    expect(find.byKey(const ValueKey('completeTechnicianWork')), findsNothing);
   });
 
   testWidgets('uses the approved minimal detail theme', (tester) async {
@@ -195,8 +240,16 @@ void main() {
   );
 }
 
+Future<void> _scrollDetailToActions(WidgetTester tester) async {
+  await tester.drag(
+    find.byKey(const ValueKey('technicianJobDetailContent')),
+    const Offset(0, -700),
+  );
+  await tester.pumpAndSettle();
+}
+
 Widget _detailApp(_FakeRepository repository) => ProviderScope(
-  key: ValueKey(identityHashCode(repository)),
+  key: ObjectKey(repository),
   overrides: [
     currentUserProvider.overrideWithValue(_technician),
     technicianJobRepositoryProvider.overrideWithValue(repository),

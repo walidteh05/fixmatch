@@ -11,14 +11,17 @@ import '../../features/auth/presentation/screens/register_email_screen.dart';
 import '../../features/auth/presentation/screens/welcome_new_member_screen.dart';
 import '../../features/auth/presentation/screens/welcome_screen.dart';
 import '../../features/customer/presentation/screens/customer_home_screen.dart';
+import '../../features/customer/presentation/screens/customer_explore_screen.dart';
 import '../../features/customer/presentation/screens/customer_profile_screen.dart';
 import '../../features/customer/presentation/screens/customer_account_profile_screen.dart';
 import '../../features/customer/presentation/screens/technician_detail_screen.dart';
+import '../../features/customer/presentation/widgets/customer_theme_scope.dart';
 import '../../features/customer/data/customer_marketplace_repository.dart';
 import '../../features/customer/booking/presentation/screens/customer_booking_screen.dart';
 import '../../features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
 import '../../features/customer/booking/domain/booking_models.dart';
 import '../../features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
+import '../../features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
@@ -137,7 +140,13 @@ GoRouter createAppRouter({
             state.uri.queryParameters['accountType'] ??
                 AccountType.customer.name,
           );
-          return CustomerProfileScreen(email: email, accountType: accountType);
+          final screen = CustomerProfileScreen(
+            email: email,
+            accountType: accountType,
+          );
+          return accountType == AccountType.customer
+              ? CustomerThemeScope(child: screen)
+              : screen;
         },
       ),
       GoRoute(
@@ -181,7 +190,8 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => const CustomerHomeScreen(),
+        builder: (context, state) =>
+            const CustomerThemeScope(child: CustomerHomeScreen()),
       ),
       GoRoute(
         path: '/customer-profile/account',
@@ -190,7 +200,18 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => const CustomerAccountProfileScreen(),
+        builder: (context, state) =>
+            const CustomerThemeScope(child: CustomerAccountProfileScreen()),
+      ),
+      GoRoute(
+        path: '/customer-explore',
+        name: AppRoute.customerExplore,
+        redirect: (context, state) =>
+            Supabase.instance.client.auth.currentSession == null
+            ? '/login-email'
+            : null,
+        builder: (context, state) =>
+            const CustomerThemeScope(child: CustomerExploreScreen()),
       ),
       GoRoute(
         path: '/customer-bookings',
@@ -199,7 +220,8 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => const CustomerHomeScreen(initialTab: 2),
+        builder: (context, state) =>
+            const CustomerThemeScope(child: CustomerBookingHistoryScreen()),
       ),
       GoRoute(
         path: '/customer/bookings/:bookingId',
@@ -208,8 +230,10 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => CustomerBookingDetailScreen(
-          bookingId: state.pathParameters['bookingId']!,
+        builder: (context, state) => CustomerThemeScope(
+          child: CustomerBookingDetailScreen(
+            bookingId: state.pathParameters['bookingId']!,
+          ),
         ),
       ),
       GoRoute(
@@ -251,10 +275,12 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => TechnicianDetailScreen(
-          technician: state.extra is RecommendedTechnician
-              ? state.extra! as RecommendedTechnician
-              : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: TechnicianDetailScreen(
+            technician: state.extra is RecommendedTechnician
+                ? state.extra! as RecommendedTechnician
+                : null,
+          ),
         ),
       ),
       GoRoute(
@@ -268,9 +294,11 @@ GoRouter createAppRouter({
           final technician = state.extra is RecommendedTechnician
               ? state.extra! as RecommendedTechnician
               : null;
-          return CustomerBookingScreen(
-            technicianProfileId: state.pathParameters['technicianId']!,
-            technicianName: technician?.fullName ?? 'Technician',
+          return CustomerThemeScope(
+            child: CustomerBookingScreen(
+              technicianProfileId: state.pathParameters['technicianId']!,
+              technicianName: technician?.fullName ?? 'Technician',
+            ),
           );
         },
       ),
@@ -281,10 +309,12 @@ GoRouter createAppRouter({
             Supabase.instance.client.auth.currentSession == null
             ? '/login-email'
             : null,
-        builder: (context, state) => BookingConfirmationScreen(
-          confirmation: state.extra is BookingConfirmation
-              ? state.extra! as BookingConfirmation
-              : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: BookingConfirmationScreen(
+            confirmation: state.extra is BookingConfirmation
+                ? state.extra! as BookingConfirmation
+                : null,
+          ),
         ),
       ),
     ],

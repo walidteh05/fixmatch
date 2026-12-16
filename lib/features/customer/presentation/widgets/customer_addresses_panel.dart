@@ -126,7 +126,7 @@ class _CustomerAddressesPanelState
       key: ValueKey('customerAddress-${address.id}'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: AppColors.customerBackground,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.border),
       ),
@@ -143,9 +143,9 @@ class _CustomerAddressesPanelState
                     '\u{0e17}\u{0e35}\u{0e48}\u{0e2d}\u{0e22}\u{0e39}\u{0e48}\u{0e2b}\u{0e25}\u{0e31}\u{0e01}',
                   ),
                   visualDensity: VisualDensity.compact,
-                  backgroundColor: AppColors.primarySurface,
+                  backgroundColor: AppColors.customerSandSoft,
                   labelStyle: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.primary,
+                    color: AppColors.customerNavy,
                   ),
                 ),
             ],

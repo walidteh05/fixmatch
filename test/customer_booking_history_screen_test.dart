@@ -161,6 +161,141 @@ void main() {
 
     expect(find.text('Booking unavailable'), findsOneWidget);
   });
+
+  testWidgets('customer can cancel pending booking after confirmation', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.pending),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_customer),
+          customerBookingHistoryRepositoryProvider.overrideWithValue(
+            repository,
+          ),
+        ],
+        child: const MaterialApp(
+          home: CustomerBookingDetailScreen(bookingId: _pendingId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('cancelCustomerBooking')));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel booking?'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('confirmCustomerBookingCancellation')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.cancelCalls, 1);
+    expect(find.text('Booking cancelled.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
+  });
+
+  testWidgets('customer can cancel an accepted booking', (tester) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.accepted),
+    ]);
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Accepted'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsOneWidget);
+    await _confirmCancellation(tester);
+
+    expect(repository.cancelCalls, 1);
+    expect(find.text('Cancelled'), findsOneWidget);
+  });
+
+  testWidgets('disables duplicate cancellation while request is pending', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.pending),
+    ])..cancelRequestGate = Completer<void>();
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('cancelCustomerBooking')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('confirmCustomerBookingCancellation')),
+    );
+    await tester.pump();
+
+    expect(repository.cancelCalls, 1);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.byKey(const ValueKey('cancelCustomerBooking')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    repository.cancelRequestGate!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.cancelCalls, 1);
+    expect(repository.detailCalls, greaterThan(1));
+    expect(repository.historyCalls, greaterThan(0));
+  });
+
+  testWidgets('reloads latest state and shows conflict after 42501', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..cancelError = const PostgrestException(
+            message: 'This status transition is not permitted',
+            code: '42501',
+          );
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+    await tester.pumpAndSettle();
+
+    expect(repository.cancelCalls, 1);
+    expect(repository.detailCalls, greaterThan(1));
+    expect(repository.historyCalls, greaterThan(0));
+    expect(find.text('In progress'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
+    expect(
+      find.text(
+        'Booking changed or can no longer be cancelled. Latest status loaded.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('customer cannot cancel a booking after work has started', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_customer),
+          customerBookingHistoryRepositoryProvider.overrideWithValue(
+            _FakeHistoryRepository([
+              _booking(_pendingId, CustomerBookingStatus.inProgress),
+            ]),
+          ),
+        ],
+        child: const MaterialApp(
+          home: CustomerBookingDetailScreen(bookingId: _pendingId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
+  });
 }
 
 Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
@@ -173,6 +308,26 @@ Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
           ? const MaterialApp(home: CustomerBookingHistoryScreen())
           : MaterialApp.router(routerConfig: router),
     );
+
+Widget _customerDetailApp(_FakeHistoryRepository repository) => ProviderScope(
+  key: ObjectKey(repository),
+  overrides: [
+    currentUserProvider.overrideWithValue(_customer),
+    customerBookingHistoryRepositoryProvider.overrideWithValue(repository),
+  ],
+  child: const MaterialApp(
+    home: CustomerBookingDetailScreen(bookingId: _pendingId),
+  ),
+);
+
+Future<void> _confirmCancellation(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('cancelCustomerBooking')));
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.byKey(const ValueKey('confirmCustomerBookingCancellation')),
+  );
+  await tester.pumpAndSettle();
+}
 
 CustomerBookingHistoryItem _booking(String id, CustomerBookingStatus status) =>
     CustomerBookingHistoryItem(
@@ -197,8 +352,13 @@ class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
 
   final List<CustomerBookingHistoryItem> bookings;
   int historyCalls = 0;
+  int cancelCalls = 0;
   bool failFirstHistoryRequest = false;
   Completer<void>? historyRequestGate;
+  Completer<void>? cancelRequestGate;
+  Object? cancelError;
+  CustomerBookingHistoryItem? latestBooking;
+  int detailCalls = 0;
 
   @override
   Future<List<CustomerBookingHistoryItem>> loadHistory() async {
@@ -209,16 +369,35 @@ class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
     if (failFirstHistoryRequest && historyCalls == 1) {
       throw StateError('network unavailable');
     }
-    return bookings;
+    return [
+      for (final booking in bookings)
+        if (latestBooking?.bookingId == booking.bookingId)
+          latestBooking!
+        else
+          booking,
+    ];
   }
 
   @override
   Future<CustomerBookingHistoryItem?> loadBooking({
     required String bookingId,
   }) async {
+    detailCalls++;
+    if (latestBooking?.bookingId == bookingId) return latestBooking;
     for (final booking in bookings) {
       if (booking.bookingId == bookingId) return booking;
     }
     return null;
+  }
+
+  @override
+  Future<void> cancelBooking({required String bookingId}) async {
+    cancelCalls++;
+    if (cancelRequestGate != null) await cancelRequestGate!.future;
+    if (cancelError != null) {
+      latestBooking = _booking(bookingId, CustomerBookingStatus.inProgress);
+      throw cancelError!;
+    }
+    latestBooking = _booking(bookingId, CustomerBookingStatus.cancelled);
   }
 }

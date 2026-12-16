@@ -231,7 +231,11 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
         : ref.watch(customerAddressesProvider(user.id));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Book a service')),
+      backgroundColor: AppColors.customerBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.customerBackground,
+        title: const Text('Book a service'),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -502,12 +506,12 @@ class _DefaultBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: AppColors.primarySurface,
+      color: AppColors.customerSandSoft,
       borderRadius: BorderRadius.circular(20),
     ),
     child: Text(
       'Default',
-      style: AppTextStyles.bodySmall.copyWith(color: AppColors.primary),
+      style: AppTextStyles.bodySmall.copyWith(color: AppColors.customerNavy),
     ),
   );
 }

@@ -31,6 +31,14 @@ class AppColors {
   static const Color info = Color(0xFF0369A1);
   static const Color infoSurface = Color(0xFFF0F9FF);
 
+  // Customer marketplace accents. These are scoped tokens so other role
+  // interfaces can keep their existing visual language.
+  static const Color customerBackground = Color(0xFFFAF9F6);
+  static const Color customerNavy = Color(0xFF18283B);
+  static const Color customerNavySoft = Color(0xFFE9EEF3);
+  static const Color customerSand = Color(0xFFC6A66B);
+  static const Color customerSandSoft = Color(0xFFF4EFE4);
+
   // Legacy aliases used by existing screens.
   static const Color primary = brand;
   static const Color primaryLight = Color(0xFF60B1FF);

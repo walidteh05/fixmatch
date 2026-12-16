@@ -150,6 +150,15 @@ void main() {
     expect(find.text('booking-result-1'), findsOneWidget);
   });
 
+  testWidgets('does not claim success when confirmation data is missing', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: BookingConfirmationScreen()),
+    );
+    expect(find.text('Confirmation unavailable'), findsOneWidget);
+    expect(find.text('Booking request sent'), findsNothing);
+  });
 }
 
 Future<void> _fillAndOpenReview(WidgetTester tester) async {

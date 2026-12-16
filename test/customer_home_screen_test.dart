@@ -130,7 +130,7 @@ void main() {
 
   testWidgets('bottom navigation opens all four destinations', (tester) async {
     await pumpCustomerHome(tester);
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('Explore'));
     await tester.pumpAndSettle();
     expect(
       find.text('\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e0a\u0e48\u0e32\u0e07'),

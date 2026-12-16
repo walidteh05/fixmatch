@@ -9,6 +9,7 @@ import '../../../auth/application/auth_providers.dart';
 import '../../application/customer_marketplace_providers.dart';
 import '../../data/customer_marketplace_repository.dart';
 import '../../booking_history/presentation/screens/customer_booking_history_screen.dart';
+import '../widgets/customer_navigation_bar.dart';
 
 import 'package:fixmatch/core/widgets/auth_primary_button.dart';
 
@@ -95,6 +96,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     setState(() => _searchQuery = '');
   }
 
+  void _openExplore() {
+    if (GoRouter.maybeOf(context) != null) {
+      context.goNamed(AppRoute.customerExplore);
+    } else {
+      setState(() => _selectedTab = 1);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final userMetadata = ref.watch(currentUserProvider)?.userMetadata;
@@ -107,7 +116,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         : rawName;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.customerBackground,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -130,38 +139,36 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           },
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedTab,
-        onDestinationSelected: (index) {
-          if (index == 3 && GoRouter.maybeOf(context) != null) {
-            context.pushNamed<void>(AppRoute.customerAccountProfile);
-            return;
-          }
-          setState(() => _selectedTab = index);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.search_rounded),
-            selectedIcon: Icon(Icons.search_rounded),
-            label: 'Search',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.calendar_month_outlined),
-            selectedIcon: Icon(Icons.calendar_month_rounded),
-            label: 'Bookings',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
-          ),
-        ],
-      ),
+      bottomNavigationBar: GoRouter.maybeOf(context) != null
+          ? const CustomerNavigationBar(selectedIndex: 0)
+          : NavigationBar(
+              selectedIndex: _selectedTab,
+              onDestinationSelected: (index) {
+                setState(() => _selectedTab = index);
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.search_rounded),
+                  selectedIcon: Icon(Icons.search_rounded),
+                  label: 'Explore',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(Icons.calendar_month_rounded),
+                  label: 'Bookings',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: 'Profile',
+                ),
+              ],
+            ),
     );
   }
 
@@ -231,7 +238,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 52, color: AppColors.primary),
+            Icon(icon, size: 52, color: AppColors.customerNavy),
             const SizedBox(height: 16),
             Text(title, style: AppTextStyles.headingMedium),
             const SizedBox(height: 8),
@@ -276,7 +283,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            color: AppColors.primarySurface,
+            color: AppColors.customerSandSoft,
             shape: BoxShape.circle,
             border: Border.all(color: AppColors.border),
           ),
@@ -285,7 +292,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             onPressed: () => _showPreviewMessage('การแจ้งเตือนกำลังพัฒนา'),
             icon: const Icon(
               Icons.notifications_none_rounded,
-              color: AppColors.primary,
+              color: AppColors.customerNavy,
               size: 25,
             ),
           ),
@@ -318,10 +325,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                 borderRadius: BorderRadius.circular(16),
                 borderSide: const BorderSide(color: AppColors.border),
               ),
+              filled: true,
+              fillColor: AppColors.surface,
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
                 borderSide: const BorderSide(
-                  color: AppColors.primary,
+                  color: AppColors.customerNavy,
                   width: 1.5,
                 ),
               ),
@@ -340,14 +349,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
           width: 56,
           height: 56,
           decoration: BoxDecoration(
-            color: AppColors.primarySurface,
+            color: AppColors.customerSandSoft,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
           child: IconButton(
             tooltip: 'ตัวกรอง',
             onPressed: _showFilters,
-            icon: const Icon(Icons.tune_rounded, color: AppColors.primary),
+            icon: const Icon(Icons.tune_rounded, color: AppColors.customerNavy),
           ),
         ),
       ],
@@ -362,12 +371,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         return Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.primary, AppColors.primaryDark],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(18),
+            color: AppColors.customerNavy,
+            borderRadius: BorderRadius.circular(22),
           ),
           child: Row(
             children: [
@@ -395,12 +400,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                     const SizedBox(height: 16),
                     TextButton(
                       onPressed: () {
-                        setState(() => _selectedTab = 1);
+                        _openExplore();
                         FocusScope.of(context).requestFocus(_searchFocusNode);
                       },
                       style: TextButton.styleFrom(
                         backgroundColor: AppColors.surface,
-                        foregroundColor: AppColors.primary,
+                        foregroundColor: AppColors.customerNavy,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
                           vertical: 10,
@@ -498,11 +503,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
 
             return Card(
               margin: EdgeInsets.zero,
-              color: isSelected ? AppColors.primarySurface : AppColors.surface,
+              color: isSelected
+                  ? AppColors.customerSandSoft
+                  : AppColors.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
                 side: BorderSide(
-                  color: isSelected ? AppColors.primary : AppColors.border,
+                  color: isSelected ? AppColors.customerNavy : AppColors.border,
                   width: isSelected ? 1.6 : 1,
                 ),
               ),
@@ -533,7 +540,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                             ),
                             child: Icon(
                               category.icon,
-                              color: AppColors.primary,
+                              color: AppColors.customerNavy,
                               size: 23,
                             ),
                           ),
@@ -543,7 +550,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                               top: -7,
                               child: Icon(
                                 Icons.check_circle_rounded,
-                                color: AppColors.primary,
+                                color: AppColors.customerNavy,
                                 size: 18,
                               ),
                             ),
@@ -710,11 +717,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
             children: [
               CircleAvatar(
                 radius: 28,
-                backgroundColor: AppColors.primarySurface,
+                backgroundColor: AppColors.customerSandSoft,
                 child: Text(
                   initials,
                   style: AppTextStyles.headingSmall.copyWith(
-                    color: AppColors.primary,
+                    color: AppColors.customerNavy,
                   ),
                 ),
               ),
@@ -737,7 +744,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.primaryDark,
+                        color: AppColors.customerNavy,
                       ),
                     ),
                     if (technician.serviceArea?.trim().isNotEmpty ?? false) ...[
@@ -803,7 +810,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                   children: [
                     CircleAvatar(
                       radius: 30,
-                      backgroundColor: AppColors.primarySurface,
+                      backgroundColor: AppColors.customerSandSoft,
                       child: Text(
                         technician.fullName.characters.first.toUpperCase(),
                       ),
@@ -975,12 +982,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                   width: 44,
                   height: 44,
                   decoration: const BoxDecoration(
-                    color: AppColors.primarySurface,
+                    color: AppColors.customerSandSoft,
                     borderRadius: BorderRadius.all(Radius.circular(12)),
                   ),
                   child: const Icon(
                     Icons.handyman_rounded,
-                    color: AppColors.primary,
+                    color: AppColors.customerNavy,
                   ),
                 ),
                 const SizedBox(width: 12),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/router/app_routes.dart';
+import '../../../../app/theme/app_colors.dart';
 
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/auth/domain/account_type.dart';
@@ -270,7 +271,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.customerBackground,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,

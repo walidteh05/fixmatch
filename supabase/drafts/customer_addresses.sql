@@ -41,6 +41,17 @@ begin
       current_user;
   end if;
 
+  if not exists (
+    select 1
+    from pg_catalog.pg_roles r
+    where r.rolname = current_user
+      and (r.rolsuper or r.rolcreaterole)
+  ) then
+    raise exception
+      'Preflight failed: current_user % must be superuser or have CREATEROLE for the temporary owner handoff',
+      current_user;
+  end if;
+
   if not pg_catalog.has_schema_privilege('postgres', 'auth', 'USAGE')
      or not pg_catalog.has_function_privilege(
        'postgres', 'auth.uid()', 'EXECUTE'

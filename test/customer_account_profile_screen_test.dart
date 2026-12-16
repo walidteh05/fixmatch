@@ -84,11 +84,12 @@ void main() {
       find.byType(TextFormField).first,
       'Updated Customer',
     );
-    await tester.tap(
-      find.text(
-        '\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}\u{0e02}\u{0e49}\u{0e2d}\u{0e21}\u{0e39}\u{0e25}',
-      ),
+    final saveProfileButton = find.text(
+      '\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}\u{0e02}\u{0e49}\u{0e2d}\u{0e21}\u{0e39}\u{0e25}',
     );
+    await tester.ensureVisible(saveProfileButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveProfileButton);
     await tester.pumpAndSettle();
 
     expect(accountRepository.updatedFullName, 'Updated Customer');
@@ -152,7 +153,7 @@ void main() {
 
     expect(addressRepository.createdAddress?.label, 'Home');
     expect(addressRepository.createdAddress?.additionalDetails, 'White gate');
-    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Home'), findsWidgets);
     expect(find.byKey(const ValueKey('defaultAddressBadge')), findsOneWidget);
   });
 

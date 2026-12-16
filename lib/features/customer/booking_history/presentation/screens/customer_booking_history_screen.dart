@@ -9,14 +9,20 @@ import '../../../../auth/application/auth_providers.dart';
 import '../../application/customer_booking_history_providers.dart';
 import '../../domain/customer_booking_history_models.dart';
 import '../widgets/customer_booking_history_card.dart';
+import '../../../presentation/widgets/customer_navigation_bar.dart';
 
 class CustomerBookingHistoryScreen extends StatelessWidget {
   const CustomerBookingHistoryScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Booking history')),
-    body: SafeArea(child: CustomerBookingHistoryView()),
+    backgroundColor: AppColors.customerBackground,
+    appBar: AppBar(
+      backgroundColor: AppColors.customerBackground,
+      title: const Text('Bookings'),
+    ),
+    body: const SafeArea(child: CustomerBookingHistoryView()),
+    bottomNavigationBar: const CustomerNavigationBar(selectedIndex: 2),
   );
 }
 
@@ -201,7 +207,7 @@ class _HistoryMessage extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 48, color: AppColors.primary),
+        Icon(icon, size: 48, color: AppColors.customerNavy),
         const SizedBox(height: 12),
         Text(
           title,

@@ -89,6 +89,88 @@ void main() {
       },
     );
 
+    test(
+      'cancels through transition_booking with the customer reason',
+      () async {
+        final requests = <http.Request>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          httpClient: MockClient((request) async {
+            requests.add(request);
+            return _jsonResponse(request, {
+              'booking_id': _bookingId,
+              'status': 'cancelled',
+              'status_updated_at': '2026-12-08T11:00:00+00:00',
+            });
+          }),
+        );
+        addTearDown(client.dispose);
+
+        await SupabaseCustomerBookingHistoryRepository(client)
+            .cancelBooking(bookingId: _bookingId);
+
+        expect(requests.single.url.path, '/rest/v1/rpc/transition_booking');
+        expect(jsonDecode(requests.single.body), {
+          'p_booking_id': _bookingId,
+          'p_target_status': 'cancelled',
+          'p_reason_code': 'customer_request',
+        });
+      },
+    );
+
+    test('rejects a malformed transition response', () async {
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        httpClient: MockClient(
+          (request) async => _jsonResponse(request, {
+            'booking_id': _bookingId,
+            'status': 'pending',
+            'status_updated_at': 'not-a-timestamp',
+          }),
+        ),
+      );
+      addTearDown(client.dispose);
+
+      await expectLater(
+        SupabaseCustomerBookingHistoryRepository(client)
+            .cancelBooking(bookingId: _bookingId),
+        throwsFormatException,
+      );
+    });
+
+    test('propagates 42501 from transition_booking', () async {
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        httpClient: MockClient(
+          (request) async => http.Response(
+            jsonEncode({
+              'code': '42501',
+              'message': 'This status transition is not permitted',
+            }),
+            403,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        ),
+      );
+      addTearDown(client.dispose);
+
+      await expectLater(
+        SupabaseCustomerBookingHistoryRepository(client)
+            .cancelBooking(bookingId: _bookingId),
+        throwsA(
+          isA<PostgrestException>().having(
+            (error) => error.code,
+            'SQLSTATE',
+            '42501',
+          ),
+        ),
+      );
+    });
+
     test('maps all backend booking statuses and history groups', () {
       final cases = <String, CustomerBookingStatus>{
         'pending': CustomerBookingStatus.pending,

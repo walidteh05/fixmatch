@@ -15,7 +15,11 @@ class BookingConfirmationScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final result = confirmation;
     return Scaffold(
-      appBar: AppBar(title: const Text('Booking confirmation')),
+      backgroundColor: AppColors.customerBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.customerBackground,
+        title: const Text('Booking confirmation'),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -25,20 +29,28 @@ class BookingConfirmationScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.success,
+                  Icon(
+                    result == null
+                        ? Icons.info_outline_rounded
+                        : Icons.check_circle_rounded,
+                    color: result == null
+                        ? AppColors.textSecondary
+                        : AppColors.success,
                     size: 76,
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'Booking request sent',
+                    result == null
+                        ? 'Confirmation unavailable'
+                        : 'Booking request sent',
                     style: AppTextStyles.headingLarge,
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Your technician can now review the request.',
+                    result == null
+                        ? 'Return to your bookings to check the latest status.'
+                        : 'Your technician can now review the request.',
                     style: AppTextStyles.bodyMedium,
                     textAlign: TextAlign.center,
                   ),

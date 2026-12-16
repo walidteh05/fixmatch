@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../widgets/customer_navigation_bar.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../application/customer_account_providers.dart';
 import '../../data/customer_account_repository.dart';
@@ -228,7 +229,9 @@ class _CustomerAccountProfileScreenState
           labelText: label,
           prefixIcon: Icon(icon, color: AppColors.textSecondary),
           filled: true,
-          fillColor: readOnly ? AppColors.background : AppColors.surface,
+          fillColor: readOnly
+              ? AppColors.customerBackground
+              : AppColors.surface,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
@@ -236,7 +239,10 @@ class _CustomerAccountProfileScreenState
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+            borderSide: const BorderSide(
+              color: AppColors.customerNavy,
+              width: 1.5,
+            ),
           ),
         ),
       ),
@@ -248,7 +254,7 @@ class _CustomerAccountProfileScreenState
     final user = ref.watch(currentUserProvider);
     if (user == null) {
       return Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: AppColors.customerBackground,
         appBar: AppBar(
           title: const Text(
             '\u{e42}\u{e1b}\u{e23}\u{e44}\u{e1f}\u{e25}\u{e4c}',
@@ -281,9 +287,9 @@ class _CustomerAccountProfileScreenState
     if (!profileValue.isLoading) _populateForm(profile, user);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.customerBackground,
       appBar: AppBar(
-        backgroundColor: AppColors.background,
+        backgroundColor: AppColors.customerBackground,
         title: const Text(
           '\u{0e42}\u{0e1b}\u{0e23}\u{0e44}\u{0e1f}\u{0e25}\u{0e4c}',
         ),
@@ -310,7 +316,7 @@ class _CustomerAccountProfileScreenState
                     children: [
                       CircleAvatar(
                         radius: 44,
-                        backgroundColor: AppColors.primarySurface,
+                        backgroundColor: AppColors.customerSandSoft,
                         backgroundImage: avatarUrl == null
                             ? null
                             : NetworkImage(avatarUrl),
@@ -318,7 +324,7 @@ class _CustomerAccountProfileScreenState
                             ? Text(
                                 _initials(fullName),
                                 style: AppTextStyles.headingMedium.copyWith(
-                                  color: AppColors.primary,
+                                  color: AppColors.customerNavy,
                                 ),
                               )
                             : null,
@@ -452,7 +458,7 @@ class _CustomerAccountProfileScreenState
                     children: [
                       const Icon(
                         Icons.calendar_month_outlined,
-                        color: AppColors.primary,
+                        color: AppColors.customerNavy,
                         size: 28,
                       ),
                       const SizedBox(width: 12),
@@ -484,7 +490,7 @@ class _CustomerAccountProfileScreenState
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(
                           Icons.notifications_none_rounded,
-                          color: AppColors.primary,
+                          color: AppColors.customerNavy,
                         ),
                         title: const Text(
                           '\u{0e01}\u{0e32}\u{0e23}\u{0e41}\u{0e08}\u{0e49}\u{0e07}\u{0e40}\u{0e15}\u{0e37}\u{0e2d}\u{0e19}',
@@ -503,7 +509,7 @@ class _CustomerAccountProfileScreenState
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(
                           Icons.manage_accounts_outlined,
-                          color: AppColors.primary,
+                          color: AppColors.customerNavy,
                         ),
                         title: const Text(
                           '\u{0e1a}\u{0e31}\u{0e0d}\u{0e0a}\u{0e35}\u{0e41}\u{0e25}\u{0e30}\u{0e04}\u{0e27}\u{0e32}\u{0e21}\u{0e1b}\u{0e25}\u{0e2d}\u{0e14}\u{0e20}\u{0e31}\u{0e22}',
@@ -548,6 +554,7 @@ class _CustomerAccountProfileScreenState
           ),
         ),
       ),
+      bottomNavigationBar: const CustomerNavigationBar(selectedIndex: 3),
     );
   }
 }

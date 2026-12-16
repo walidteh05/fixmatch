@@ -22,7 +22,6 @@ bool _isBookingUnavailable(Object error) =>
 ThemeData _technicianJobDetailTheme(BuildContext context) {
   final baseTheme = Theme.of(context);
   return baseTheme.copyWith(
-    useMaterial3: true,
     scaffoldBackgroundColor: _detailBackground,
     colorScheme: baseTheme.colorScheme.copyWith(
       primary: _detailPrimary,
@@ -121,6 +120,14 @@ class _TechnicianJobDetailScreenState
                     target: TechnicianJobStatus.accepted,
                   ),
                   onReject: () => _chooseRejectionReason(user.id),
+                  onStart: () => _submit(
+                    userId: user.id,
+                    target: TechnicianJobStatus.inProgress,
+                  ),
+                  onComplete: () => _submit(
+                    userId: user.id,
+                    target: TechnicianJobStatus.completed,
+                  ),
                 ),
         ),
         bottomNavigationBar: TechnicianBottomNavigation(
@@ -167,11 +174,14 @@ class _TechnicianJobDetailScreenState
           );
       await _reload(detailProvider, userId);
       if (mounted) {
-        _showMessage(
-          target == TechnicianJobStatus.accepted
-              ? 'Booking accepted.'
-              : 'Booking rejected.',
-        );
+        _showMessage(switch (target) {
+          TechnicianJobStatus.accepted => 'Booking accepted.',
+          TechnicianJobStatus.rejected => 'Booking rejected.',
+          TechnicianJobStatus.inProgress => 'Work started.',
+          TechnicianJobStatus.completed => 'Work completed.',
+          TechnicianJobStatus.pending ||
+          TechnicianJobStatus.cancelled => 'Booking updated.',
+        });
       }
     } catch (error) {
       await _reload(detailProvider, userId);
@@ -213,12 +223,16 @@ class _JobDetailBody extends StatelessWidget {
     required this.submitting,
     required this.onAccept,
     required this.onReject,
+    required this.onStart,
+    required this.onComplete,
   });
 
   final TechnicianJobDetail job;
   final bool submitting;
   final VoidCallback onAccept;
   final VoidCallback onReject;
+  final VoidCallback onStart;
+  final VoidCallback onComplete;
 
   @override
   Widget build(BuildContext context) {
@@ -231,7 +245,7 @@ class _JobDetailBody extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 720),
         child: ListView(
           key: const ValueKey('technicianJobDetailContent'),
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
           children: [
             _InfoCard(
               title: 'Booking',
@@ -283,6 +297,32 @@ class _JobDetailBody extends StatelessWidget {
                 key: const ValueKey('rejectTechnicianBooking'),
                 onPressed: submitting ? null : onReject,
                 child: const Text('Reject booking'),
+              ),
+            ],
+            if (job.status == TechnicianJobStatus.accepted) ...[
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const ValueKey('startTechnicianWork'),
+                onPressed: submitting ? null : onStart,
+                child: submitting
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Start work'),
+              ),
+            ],
+            if (job.status == TechnicianJobStatus.inProgress) ...[
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const ValueKey('completeTechnicianWork'),
+                onPressed: submitting ? null : onComplete,
+                child: submitting
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Complete work'),
               ),
             ],
           ],
