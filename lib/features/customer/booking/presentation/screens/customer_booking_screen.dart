@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../../app/router/app_routes.dart';
 import '../../../../../app/theme/app_colors.dart';
@@ -202,6 +203,13 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
           scheduledAt: _scheduledAt!,
         ),
       );
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitError = error.code == 'PGRST202'
+            ? 'Booking creation is not available yet. Please try again later.'
+            : 'We could not create your booking. Check your connection and try again.';
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {

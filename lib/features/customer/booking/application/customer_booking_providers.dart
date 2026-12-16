@@ -13,4 +13,4 @@ final technicianBookingCategoriesProvider = FutureProvider.autoDispose
       return ref
           .watch(customerBookingRepositoryProvider)
           .loadTechnicianCategories(technicianProfileId: technicianProfileId);
-    });
+    }, retry: (retryCount, error) => null);

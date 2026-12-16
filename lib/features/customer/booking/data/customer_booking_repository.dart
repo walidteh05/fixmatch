@@ -11,18 +11,24 @@ abstract interface class CustomerBookingRepository {
 }
 
 class SupabaseCustomerBookingRepository implements CustomerBookingRepository {
-  SupabaseCustomerBookingRepository(this._client);
+  SupabaseCustomerBookingRepository(
+    this._client, {
+    this.serviceCategoryRequestTimeout = const Duration(seconds: 15),
+  });
 
   final SupabaseClient _client;
+  final Duration serviceCategoryRequestTimeout;
 
   @override
   Future<List<BookingServiceCategory>> loadTechnicianCategories({
     required String technicianProfileId,
   }) async {
-    final rows = await _client.rpc(
-      'get_technician_service_categories',
-      params: {'p_technician_profile_id': technicianProfileId},
-    );
+    final rows = await _client
+        .rpc(
+          'get_technician_service_categories',
+          params: {'p_technician_profile_id': technicianProfileId},
+        )
+        .retry(enabled: false, requestTimeout: serviceCategoryRequestTimeout);
     if (rows is! List) {
       throw const FormatException('Invalid service category response.');
     }

@@ -99,42 +99,7 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(_app(repository, router));
     await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(const ValueKey('bookingCategory-$_categoryId')),
-    );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('bookingProblemField')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('bookingProblemField')),
-      'The kitchen light is not working.',
-    );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('bookingAddress-$_addressId')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('bookingAddress-$_addressId')));
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('chooseBookingDateTimeButton')),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('chooseBookingDateTimeButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK').last);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
-    await tester.pumpAndSettle();
+    await _fillAndOpenReview(tester);
     expect(find.text('Review your booking'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
     await tester.pumpAndSettle();
@@ -150,6 +115,76 @@ void main() {
       'The kitchen light is not working.',
     );
   });
+
+  testWidgets('shows unavailable RPC error and permits a later retry', (
+    tester,
+  ) async {
+    final repository = _FakeBookingRepository()
+      ..createError = const PostgrestException(
+        message: 'Function not found',
+        code: 'PGRST202',
+      );
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(repository, router));
+    await tester.pumpAndSettle();
+
+    await _fillAndOpenReview(tester);
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Booking creation is not available yet. Please try again later.'),
+      findsOneWidget,
+    );
+    expect(repository.createCalls, 1);
+    expect(find.text('Booking request sent'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createCalls, 2);
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(find.text('booking-result-1'), findsOneWidget);
+  });
+
+}
+
+Future<void> _fillAndOpenReview(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('bookingCategory-$_categoryId')));
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('bookingProblemField')),
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.byKey(const ValueKey('bookingProblemField')),
+    'The kitchen light is not working.',
+  );
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('bookingAddress-$_addressId')),
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('bookingAddress-$_addressId')));
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('chooseBookingDateTimeButton')),
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('chooseBookingDateTimeButton')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('OK').last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('OK').last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
+  await tester.pumpAndSettle();
 }
 
 Widget _app(_FakeBookingRepository repository, GoRouter router) =>
@@ -192,6 +227,7 @@ GoRouter _router() => GoRouter(
 class _FakeBookingRepository implements CustomerBookingRepository {
   int createCalls = 0;
   CreateBookingRequest? lastRequest;
+  Object? createError;
 
   @override
   Future<List<BookingServiceCategory>> loadTechnicianCategories({
@@ -202,6 +238,11 @@ class _FakeBookingRepository implements CustomerBookingRepository {
   Future<String> createBooking(CreateBookingRequest request) async {
     createCalls++;
     lastRequest = request;
+    final error = createError;
+    if (error != null) {
+      createError = null;
+      throw error;
+    }
     return 'booking-result-1';
   }
 }
