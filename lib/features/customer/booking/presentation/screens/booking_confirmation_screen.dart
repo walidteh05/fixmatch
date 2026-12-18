@@ -5,6 +5,7 @@ import '../../../../../app/router/app_routes.dart';
 import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
 import '../../domain/booking_models.dart';
+import '../widgets/booking_progress_stepper.dart';
 
 class BookingConfirmationScreen extends StatelessWidget {
   const BookingConfirmationScreen({this.confirmation, super.key});
@@ -29,6 +30,10 @@ class BookingConfirmationScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (result != null) ...[
+                    const BookingProgressStepper(activeStep: 2),
+                    const SizedBox(height: 22),
+                  ],
                   Icon(
                     result == null
                         ? Icons.info_outline_rounded

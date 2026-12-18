@@ -12,6 +12,7 @@ import 'package:fixmatch/features/customer/booking/data/customer_booking_reposit
 import 'package:fixmatch/features/customer/booking/domain/booking_models.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_screen.dart';
+import 'package:fixmatch/features/customer/booking/presentation/widgets/booking_progress_stepper.dart';
 import 'package:fixmatch/features/customer/data/customer_address_repository.dart';
 
 const _customerId = '11111111-1111-4111-8111-111111111111';
@@ -70,6 +71,7 @@ void main() {
   testWidgets('shows validation errors and does not submit incomplete input', (
     tester,
   ) async {
+    _useStandardViewport(tester);
     final repository = _FakeBookingRepository();
     final router = _router();
     addTearDown(router.dispose);
@@ -83,7 +85,7 @@ void main() {
     expect(find.text('Describe the problem to continue.'), findsOneWidget);
     expect(find.text('Choose an address.'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('chooseBookingDateTimeButton')),
+      find.byKey(const ValueKey('chooseBookingDateButton')),
       250,
       scrollable: find.byType(Scrollable).first,
     );
@@ -91,20 +93,97 @@ void main() {
     expect(repository.createCalls, 0);
   });
 
+  testWidgets('booking redesign fits narrow, standard and wide viewports', (
+    tester,
+  ) async {
+    final router = _router();
+    addTearDown(router.dispose);
+    final repository = _FakeBookingRepository();
+
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 1000);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(_app(repository, router));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BookingProgressStepper), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bookingServiceCategoryGrid')),
+        findsOneWidget,
+      );
+      final categoryGrid = tester.widget<GridView>(
+        find.byKey(const ValueKey('bookingServiceCategoryGrid')),
+      );
+      expect(
+        (categoryGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount,
+        width == 320 ? 2 : 3,
+      );
+      expect(find.byKey(const ValueKey('bookingProblemField')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('chooseBookingDateButton')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('chooseBookingTimeButton')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('reviewBookingButton')), findsOneWidget);
+      expect(
+        find.text('ระบบจองปัจจุบันยังไม่รองรับการแนบรูปภาพ'),
+        findsOneWidget,
+      );
+      if (width == 390) {
+        await tester.tap(
+          find.byKey(const ValueKey('bookingCategory-$_categoryId')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('bookingProblemField')),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('0 / 4,000'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('bookingProblemField')),
+          'abc',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('3 / 4,000'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
   testWidgets('reviews and submits once, then shows booking confirmation', (
     tester,
   ) async {
+    _useStandardViewport(tester);
     final repository = _FakeBookingRepository();
     final router = _router();
     addTearDown(router.dispose);
     await tester.pumpWidget(_app(repository, router));
     await tester.pumpAndSettle();
     await _fillAndOpenReview(tester);
-    expect(find.text('Review your booking'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(
+          '\u0e15\u0e23\u0e27\u0e08\u0e2a\u0e2d\u0e1a\u0e01\u0e32\u0e23\u0e08\u0e2d\u0e07',
+        ),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
     await tester.pumpAndSettle();
 
     expect(find.text('Booking request sent'), findsOneWidget);
+    expect(find.byType(BookingProgressStepper), findsOneWidget);
     expect(find.text('booking-result-1'), findsOneWidget);
     expect(repository.createCalls, 1);
     expect(repository.lastRequest?.technicianProfileId, _technicianId);
@@ -119,6 +198,7 @@ void main() {
   testWidgets('shows unavailable RPC error and permits a later retry', (
     tester,
   ) async {
+    _useStandardViewport(tester);
     final repository = _FakeBookingRepository()
       ..createError = const PostgrestException(
         message: 'Function not found',
@@ -134,7 +214,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Booking creation is not available yet. Please try again later.'),
+      find.text(
+        'Booking creation is not available yet. Please try again later.',
+      ),
       findsOneWidget,
     );
     expect(repository.createCalls, 1);
@@ -181,19 +263,35 @@ Future<void> _fillAndOpenReview(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('bookingAddress-$_addressId')));
   await tester.scrollUntilVisible(
-    find.byKey(const ValueKey('chooseBookingDateTimeButton')),
+    find.byKey(const ValueKey('chooseBookingDateButton')),
     250,
     scrollable: find.byType(Scrollable).first,
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('chooseBookingDateTimeButton')));
+  await tester.tap(find.byKey(const ValueKey('chooseBookingDateButton')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last);
+  await tester.pumpAndSettle();
+
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('chooseBookingTimeButton')),
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('chooseBookingTimeButton')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('OK').last);
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
   await tester.pumpAndSettle();
+}
+
+void _useStandardViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
 
 Widget _app(_FakeBookingRepository repository, GoRouter router) =>
