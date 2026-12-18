@@ -27,7 +27,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
   String? _selectedCategory;
-  bool _showAllCategories = false;
+  bool _showAllCategories = true;
   late int _selectedTab;
   String? _serviceAreaFilter;
 
@@ -181,8 +181,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 32),
       children: [
-        _buildGreetingHeader(displayName),
+        _buildBrandHeader(),
         const SizedBox(height: 20),
+        _buildGreetingHeader(displayName),
+        const SizedBox(height: 18),
         _buildSearchField(),
         const SizedBox(height: 16),
         _buildPromotionalBanner(),
@@ -255,46 +257,115 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     );
   }
 
-  Widget _buildGreetingHeader(String displayName) {
+  Widget _buildBrandHeader() {
     return Row(
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'สวัสดี, $displayName',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.headingLarge,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'วันนี้มีอะไรให้ FixMatch ช่วยไหม?',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF347FD1), Color(0xFF1E5FAE)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: const Icon(
+            Icons.handyman_rounded,
+            color: Colors.white,
+            size: 25,
           ),
         ),
-        const SizedBox(width: 12),
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: AppColors.customerSandSoft,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.border),
+        const SizedBox(width: 10),
+        const Text(
+          'FixMatch',
+          style: TextStyle(
+            color: Color(0xFF17365D),
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.6,
           ),
+        ),
+        const Spacer(),
+        _headerAction(
+          icon: Icons.notifications_none_rounded,
+          tooltip: 'การแจ้งเตือน',
+          showDot: true,
+          onPressed: () => _showPreviewMessage('การแจ้งเตือนกำลังพัฒนา'),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          width: 44,
+          height: 44,
+          decoration: const BoxDecoration(
+            color: Color(0xFFF1F4F8),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.person_outline_rounded,
+            color: Color(0xFF25364B),
+            size: 23,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _headerAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    bool showDot = false,
+  }) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Material(
+          color: const Color(0xFFF1F4F8),
+          shape: const CircleBorder(),
           child: IconButton(
-            tooltip: 'การแจ้งเตือน',
-            onPressed: () => _showPreviewMessage('การแจ้งเตือนกำลังพัฒนา'),
-            icon: const Icon(
-              Icons.notifications_none_rounded,
-              color: AppColors.customerNavy,
-              size: 25,
+            tooltip: tooltip,
+            onPressed: onPressed,
+            icon: Icon(icon, color: const Color(0xFF25364B), size: 23),
+          ),
+        ),
+        if (showDot)
+          Positioned(
+            right: 7,
+            top: 7,
+            child: Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE94B4B),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1.2),
+              ),
             ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildGreetingHeader(String displayName) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'สวัสดี, $displayName 👋',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.headingLarge.copyWith(
+            color: const Color(0xFF172B4D),
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          'ให้เราช่วยหาช่างที่เหมาะกับงานของคุณ',
+          style: AppTextStyles.bodyMedium.copyWith(
+            color: const Color(0xFF667085),
           ),
         ),
       ],
@@ -305,58 +376,76 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
     return Row(
       children: [
         Expanded(
-          child: TextField(
-            key: const ValueKey('customerHomeSearchField'),
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            textInputAction: TextInputAction.search,
-            onChanged: (value) => setState(() => _searchQuery = value),
-            decoration: InputDecoration(
-              hintText: 'ค้นหาช่างหรือบริการ',
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                color: AppColors.textSecondary,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(color: AppColors.border),
-              ),
-              filled: true,
-              fillColor: AppColors.surface,
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: const BorderSide(
-                  color: AppColors.customerNavy,
-                  width: 1.5,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF172B4D).withValues(alpha: 0.07),
+                  blurRadius: 16,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: TextField(
+              key: const ValueKey('customerHomeSearchField'),
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() => _searchQuery = value),
+              decoration: InputDecoration(
+                hintText: 'ค้นหาบริการ เช่น ซ่อมแอร์, ไฟฟ้า, ประปา...',
+                hintStyle: const TextStyle(
+                  color: Color(0xFF9299A3),
+                  fontSize: 14,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: Color(0xFF667085),
+                  size: 24,
+                ),
+                suffixIcon: _searchQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'ล้างคำค้นหา',
+                        onPressed: _clearSearch,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 17),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF347FD1),
+                    width: 1.4,
+                  ),
                 ),
               ),
-              suffixIcon: _searchQuery.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'ล้างคำค้นหา',
-                      onPressed: _clearSearch,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: AppColors.customerSandSoft,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: IconButton(
-            tooltip: 'ตัวกรอง',
-            onPressed: _showFilters,
-            icon: const Icon(Icons.tune_rounded, color: AppColors.customerNavy),
+        const SizedBox(width: 10),
+        Material(
+          color: const Color(0xFFE8F1FC),
+          borderRadius: BorderRadius.circular(17),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(17),
+            onTap: _showFilters,
+            child: const SizedBox(
+              width: 54,
+              height: 54,
+              child: Icon(Icons.tune_rounded, color: Color(0xFF1E5FAE)),
+            ),
           ),
         ),
       ],
@@ -366,78 +455,164 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
   Widget _buildPromotionalBanner() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showIllustration = constraints.maxWidth >= 360;
+        final compact = constraints.maxWidth < 350;
 
         return Container(
-          padding: const EdgeInsets.all(20),
+          height: compact ? 190 : 205,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: AppColors.customerNavy,
+            gradient: const LinearGradient(
+              colors: [Color(0xFFDDF0FF), Color(0xFFB9DDF8)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
             borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF397DB8).withValues(alpha: 0.12),
+                blurRadius: 18,
+                offset: const Offset(0, 7),
+              ),
+            ],
           ),
-          child: Row(
+          child: Stack(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Positioned(
+                right: -28,
+                top: -38,
+                child: Container(
+                  width: 155,
+                  height: 155,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.22),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 55,
+                bottom: -58,
+                child: Container(
+                  width: 145,
+                  height: 145,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 17, 16, 16),
+                child: Row(
                   children: [
-                    const Text(
-                      'มีปัญหาเรื่องบ้านใช่ไหม?',
-                      style: TextStyle(
-                        color: AppColors.surface,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+                    Expanded(
+                      flex: 6,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'FIXMATCH SERVICE',
+                              style: TextStyle(
+                                color: Color(0xFF2868A8),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'หาช่างง่าย\nจองงานได้ทันที',
+                            style: TextStyle(
+                              color: const Color(0xFF17365D),
+                              fontSize: compact ? 18 : 21,
+                              height: 1.18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'ค้นหาช่างที่เหมาะกับงานของคุณได้ที่นี่',
+                            maxLines: 2,
+                            style: TextStyle(
+                              color: const Color(0xFF355675),
+                              fontSize: compact ? 10 : 11,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 11),
+                          TextButton(
+                            onPressed: () {
+                              _openExplore();
+                              FocusScope.of(context).requestFocus(_searchFocusNode);
+                            },
+                            style: TextButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: const Color(0xFF1E5FAE),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                                vertical: 8,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            child: const Text(
+                              'ค้นหาช่างเลย  ›',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'ค้นหาช่างที่เหมาะกับงานของคุณได้ที่ FixMatch',
-                      style: TextStyle(
-                        color: AppColors.surface,
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () {
-                        _openExplore();
-                        FocusScope.of(context).requestFocus(_searchFocusNode);
-                      },
-                      style: TextButton.styleFrom(
-                        backgroundColor: AppColors.surface,
-                        foregroundColor: AppColors.customerNavy,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+                    const SizedBox(width: 4),
+                    Expanded(
+                      flex: 4,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          width: compact ? 92 : 118,
+                          height: compact ? 92 : 118,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.48),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: compact ? 70 : 90,
+                              height: compact ? 70 : 90,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                borderRadius: BorderRadius.circular(27),
+                              ),
+                              child: const Icon(
+                                Icons.home_repair_service_rounded,
+                                color: Color(0xFF347FD1),
+                                size: 48,
+                              ),
+                            ),
+                          ),
                         ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'ค้นหาช่างเลย',
-                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (showIllustration) ...[
-                const SizedBox(width: 12),
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface.withValues(alpha: 0.16),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.home_repair_service_rounded,
-                    color: AppColors.surface,
-                    size: 34,
-                  ),
-                ),
-              ],
             ],
           ),
         );
@@ -484,97 +659,104 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
         ? categories
         : categories.take(4).toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: visibleCategories.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            mainAxisExtent: 112,
-          ),
-          itemBuilder: (context, index) {
-            final category = visibleCategories[index];
-            final isSelected = _selectedCategory == category.name;
+    const tileBackgrounds = [
+      Color(0xFFE7F2FF),
+      Color(0xFFFFF2E2),
+      Color(0xFFE8F3FF),
+      Color(0xFFFCECF1),
+      Color(0xFFFFF3E2),
+      Color(0xFFF0EDFF),
+      Color(0xFFFCEBE7),
+    ];
+    const iconColors = [
+      Color(0xFF347FD1),
+      Color(0xFFF0A323),
+      Color(0xFF347FD1),
+      Color(0xFF9A6BA8),
+      Color(0xFFE9A02E),
+      Color(0xFF7869C7),
+      Color(0xFFE16D5D),
+    ];
 
-            return Card(
-              margin: EdgeInsets.zero,
-              color: isSelected
-                  ? AppColors.customerSandSoft
-                  : AppColors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isSelected ? AppColors.customerNavy : AppColors.border,
-                  width: isSelected ? 1.6 : 1,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () {
-                  setState(() => _selectedCategory = category.name);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 8,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEAF3FF),
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: Icon(
-                              category.icon,
-                              color: AppColors.customerNavy,
-                              size: 23,
-                            ),
-                          ),
-                          if (isSelected)
-                            const Positioned(
-                              right: -7,
-                              top: -7,
-                              child: Icon(
-                                Icons.check_circle_rounded,
-                                color: AppColors.customerNavy,
-                                size: 18,
-                              ),
-                            ),
-                        ],
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: visibleCategories.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 12,
+        mainAxisExtent: 91,
+      ),
+      itemBuilder: (context, index) {
+        final category = visibleCategories[index];
+        final isSelected = _selectedCategory == category.name;
+        final colorIndex = index % tileBackgrounds.length;
+
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () {
+              setState(() => _selectedCategory = category.name);
+            },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      width: double.infinity,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        color: tileBackgrounds[colorIndex],
+                        borderRadius: BorderRadius.circular(17),
+                        border: isSelected
+                            ? Border.all(
+                                color: const Color(0xFF347FD1),
+                                width: 1.7,
+                              )
+                            : null,
                       ),
-                      const SizedBox(height: 7),
-                      Text(
-                        category.name,
-                        maxLines: 3,
-                        textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.label.copyWith(
-                          fontSize: 11,
-                          height: 1.15,
+                      child: Icon(
+                        category.icon,
+                        color: iconColors[colorIndex],
+                        size: 31,
+                      ),
+                    ),
+                    if (isSelected)
+                      const Positioned(
+                        top: -5,
+                        right: -5,
+                        child: Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xFF246DB8),
+                          size: 18,
                         ),
                       ),
-                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  category.name,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.label.copyWith(
+                    color: const Color(0xFF202B3A),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    height: 1.15,
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

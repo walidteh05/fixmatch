@@ -554,7 +554,7 @@ class _CustomerAccountProfileScreenState
           ),
         ),
       ),
-      bottomNavigationBar: const CustomerNavigationBar(selectedIndex: 3),
+      bottomNavigationBar: const CustomerNavigationBar(selectedIndex: 4),
     );
   }
 }
