@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/router/app_routes.dart';
@@ -19,246 +20,163 @@ class TechnicianDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = technician;
-
     if (current == null) {
       return Scaffold(
         backgroundColor: AppColors.customerBackground,
-        appBar: AppBar(title: const Text('รายละเอียดช่าง')),
+        appBar: AppBar(title: const Text('โปรไฟล์ช่าง')),
         body: const Center(child: Text('ไม่พบข้อมูลช่าง')),
       );
     }
 
     final categories = current.serviceCategories.toList()..sort();
-    final initial = current.fullName.trim().isEmpty
-        ? '?'
-        : current.fullName.trim().characters.first.toUpperCase();
-
-    final hasArea = current.serviceArea?.trim().isNotEmpty == true;
+    final name = current.fullName.trim();
+    final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
 
     return Scaffold(
       backgroundColor: AppColors.customerBackground,
       appBar: AppBar(
         backgroundColor: AppColors.customerBackground,
-        elevation: 0,
-        title: Text('โปรไฟล์ช่าง', style: AppTextStyles.headingMedium),
+        title: const Text('โปรไฟล์ช่าง'),
         actions: [
           IconButton(
-            tooltip: 'แชร์โปรไฟล์',
-            onPressed: null,
-            icon: const Icon(Icons.share_outlined),
+            tooltip: 'คัดลอกลิงก์โปรไฟล์',
+            onPressed: () => _copyProfileLink(context, current.profileId),
+            icon: const Icon(Icons.ios_share_rounded),
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 780),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-            children: [
-              // Profile header
-              _ProfileHeader(
-                initial: initial,
-                name: current.fullName,
-                categories: categories,
-              ),
-
-              const SizedBox(height: 18),
-
-              // Professional statistics
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      icon: Icons.work_outline_rounded,
-                      value: current.yearsExperience != null
-                          ? '${current.yearsExperience} ปี'
-                          : 'ไม่ระบุ',
-                      label: 'ประสบการณ์',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _StatCard(
-                      icon: Icons.location_on_outlined,
-                      value: current.serviceRadiusKm != null
-                          ? '${current.serviceRadiusKm} กม.'
-                          : 'ไม่ระบุ',
-                      label: 'รัศมีบริการ',
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 26),
-
-              // About
-              const _SectionTitle(
-                title: 'เกี่ยวกับช่าง',
-                subtitle: 'แนะนำตัวและประสบการณ์การทำงาน',
-              ),
-              const SizedBox(height: 12),
-              _ContentCard(
-                child: Text(
-                  current.bio?.trim().isNotEmpty == true
-                      ? current.bio!.trim()
-                      : 'ช่างยังไม่ได้เพิ่มข้อมูลแนะนำตัว',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: current.bio?.trim().isNotEmpty == true
-                        ? null
-                        : Colors.grey,
-                    height: 1.6,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Services
-              const _SectionTitle(
-                title: 'บริการที่รับ',
-                subtitle: 'ประเภทงานที่ช่างสามารถให้บริการได้',
-              ),
-              const SizedBox(height: 12),
-              _ContentCard(
-                child: categories.isEmpty
-                    ? const _EmptyState(
-                        icon: Icons.home_repair_service_outlined,
-                        title: 'ยังไม่มีข้อมูลบริการ',
-                        message: 'ช่างยังไม่ได้ระบุประเภทบริการ',
-                      )
-                    : Wrap(
-                        spacing: 9,
-                        runSpacing: 9,
-                        children: categories.map((category) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.customerSandSoft,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              category,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.customerNavy,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // Service area
-              const _SectionTitle(
-                title: 'พื้นที่ให้บริการ',
-                subtitle: 'บริเวณที่ช่างสามารถเดินทางไปให้บริการ',
-              ),
-              const SizedBox(height: 12),
-              _ContentCard(
-                child: Row(
+      body: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final contentWidth = constraints.maxWidth > 780
+                ? 780.0
+                : constraints.maxWidth;
+            return Center(
+              child: SizedBox(
+                width: contentWidth,
+                height: constraints.maxHeight,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                   children: [
-                    _IconContainer(icon: Icons.location_on_outlined),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            hasArea
-                                ? current.serviceArea!.trim()
-                                : 'ยังไม่ได้ระบุพื้นที่',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              fontWeight: FontWeight.w600,
+                    _HeroCard(
+                      initial: initial,
+                      name: name.isEmpty ? 'ช่างบริการ' : name,
+                      categories: categories,
+                      yearsExperience: current.yearsExperience,
+                    ),
+                    const SizedBox(height: 20),
+                    _StatisticsGrid(yearsExperience: current.yearsExperience),
+                    const SizedBox(height: 28),
+                    const _SectionHeading(
+                      title: 'เกี่ยวกับช่าง',
+                      subtitle: 'ข้อมูลแนะนำตัวจากช่าง',
+                    ),
+                    const SizedBox(height: 12),
+                    _SurfaceCard(
+                      child: Text(
+                        current.bio?.trim().isNotEmpty == true
+                            ? current.bio!.trim()
+                            : 'ช่างยังไม่ได้เพิ่มข้อมูลแนะนำตัว',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: current.bio?.trim().isNotEmpty == true
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                          height: 1.65,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    const _SectionHeading(
+                      title: 'บริการที่รับ',
+                      subtitle: 'ประเภทบริการที่ช่างลงทะเบียนไว้',
+                    ),
+                    const SizedBox(height: 12),
+                    _SurfaceCard(
+                      child: categories.isEmpty
+                          ? const _EmptyState(
+                              icon: Icons.home_repair_service_outlined,
+                              message: 'ยังไม่มีข้อมูลประเภทบริการ',
+                            )
+                          : Wrap(
+                              spacing: 9,
+                              runSpacing: 9,
+                              children: categories
+                                  .map(
+                                    (category) =>
+                                        _ServiceChip(category: category),
+                                  )
+                                  .toList(growable: false),
                             ),
-                          ),
-                          if (current.serviceRadiusKm != null) ...[
-                            const SizedBox(height: 5),
-                            Text(
-                              'ให้บริการในรัศมี ${current.serviceRadiusKm} กิโลเมตร',
-                              style: AppTextStyles.label.copyWith(
-                                color: Colors.grey.shade600,
-                              ),
-                            ),
-                          ],
-                        ],
+                    ),
+                    const SizedBox(height: 26),
+                    const _SectionHeading(
+                      title: 'พื้นที่ให้บริการ',
+                      subtitle: 'พื้นที่และระยะทางที่ช่างรับงาน',
+                    ),
+                    const SizedBox(height: 12),
+                    _ServiceAreaCard(technician: current),
+                    const SizedBox(height: 26),
+                    const _SectionHeading(
+                      title: 'ผลงานที่ผ่านมา',
+                      subtitle: 'รูปภาพผลงานที่ช่างแชร์กับลูกค้า',
+                    ),
+                    const SizedBox(height: 12),
+                    const _SurfaceCard(
+                      child: _EmptyState(
+                        icon: Icons.photo_library_outlined,
+                        message: 'ยังไม่มีผลงานที่แสดงในโปรไฟล์นี้',
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    const _SectionHeading(
+                      title: 'รีวิวจากลูกค้า',
+                      subtitle: 'ความคิดเห็นจากลูกค้าที่ใช้บริการจริง',
+                    ),
+                    const SizedBox(height: 12),
+                    const _SurfaceCard(
+                      child: _EmptyState(
+                        icon: Icons.star_outline_rounded,
+                        message: 'ยังไม่มีรีวิวสำหรับช่างรายนี้',
                       ),
                     ),
                   ],
                 ),
               ),
-
-              const SizedBox(height: 24),
-
-              // Portfolio
-              const _SectionTitle(
-                title: 'ผลงานที่ผ่านมา',
-                subtitle: 'ตัวอย่างงานซ่อมและงานบริการของช่าง',
-              ),
-              const SizedBox(height: 12),
-              const _ContentCard(
-                child: _EmptyState(
-                  icon: Icons.photo_library_outlined,
-                  title: 'ยังไม่มีผลงาน',
-                  message: 'ผลงานของช่างจะแสดงในส่วนนี้',
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              const _SectionTitle(
-                title: 'Customer reviews',
-                subtitle: 'Reviews appear here when available.',
-              ),
-              const SizedBox(height: 12),
-              const _ContentCard(
-                child: _EmptyState(
-                  icon: Icons.star_outline_rounded,
-                  title: 'ยังไม่มีรีวิว',
-                  message: 'รีวิวจะแสดงเมื่อลูกค้าใช้บริการและให้คะแนนช่าง',
-                ),
-              ),
-
-              const SizedBox(height: 20),
-            ],
-          ),
+            );
+          },
         ),
       ),
-
-      // Booking action
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
+          height: 78,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: AppColors.surface,
-            border: Border(top: BorderSide(color: Colors.grey.shade200)),
+            border: Border(top: BorderSide(color: AppColors.border)),
           ),
-          child: SizedBox(
-            height: 52,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.customerNavy,
-              ),
-              onPressed:
-                  onBookPressed ??
-                  () {
-                    context.pushNamed<void>(
-                      AppRoute.customerBooking,
-                      pathParameters: {'technicianId': current.profileId},
-                      extra: current,
-                    );
-                  },
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: Text(
-                'จองช่าง',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: SizedBox(
+                width: double.infinity,
+                height: 54,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.customerNavy,
+                    foregroundColor: AppColors.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  onPressed:
+                      onBookPressed ?? () => _openBooking(context, current),
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: const Text(
+                    'จองช่าง',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ),
@@ -267,92 +185,275 @@ class TechnicianDetailScreen extends StatelessWidget {
       ),
     );
   }
+
+  Future<void> _copyProfileLink(BuildContext context, String profileId) async {
+    final link = Uri.base
+        .resolve('/technician/${Uri.encodeComponent(profileId)}')
+        .toString();
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('คัดลอกลิงก์โปรไฟล์แล้ว')));
+  }
+
+  void _openBooking(BuildContext context, RecommendedTechnician current) {
+    context.pushNamed<void>(
+      AppRoute.customerBooking,
+      pathParameters: {'technicianId': current.profileId},
+      extra: current,
+    );
+  }
 }
 
-class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({
     required this.initial,
     required this.name,
     required this.categories,
+    required this.yearsExperience,
   });
 
   final String initial;
   final String name;
   final List<String> categories;
+  final int? yearsExperience;
 
   @override
-  Widget build(BuildContext context) {
-    return _ContentCard(
-      child: Column(
-        children: [
-          CircleAvatar(
-            radius: 48,
-            backgroundColor: AppColors.customerSandSoft,
-            child: Text(
-              initial,
-              style: AppTextStyles.headingLarge.copyWith(
-                color: AppColors.customerNavy,
-                fontSize: 34,
-              ),
-            ),
-          ),
-          const SizedBox(height: 15),
-          Text(
-            name,
-            style: AppTextStyles.headingLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 9),
-          const Text('Professional profile'),
-          if (categories.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: categories.map((category) {
-                return Chip(
-                  label: Text(category),
-                  backgroundColor: AppColors.customerSandSoft,
-                  side: BorderSide.none,
-                  labelStyle: AppTextStyles.label.copyWith(
-                    color: AppColors.customerNavy,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                );
-              }).toList(),
-            ),
-          ],
-        ],
+  Widget build(BuildContext context) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        colors: [AppColors.customerNavy, Color(0xFF284D70)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
       ),
-    );
-  }
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Stack(
+      children: [
+        Positioned(
+          right: -42,
+          top: -58,
+          child: Container(
+            width: 180,
+            height: 180,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.surface.withValues(alpha: 0.06),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 38,
+                    backgroundColor: AppColors.customerSandSoft,
+                    child: Text(
+                      initial,
+                      style: AppTextStyles.headingLarge.copyWith(
+                        color: AppColors.customerNavy,
+                        fontSize: 30,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            style: AppTextStyles.headingLarge.copyWith(
+                              color: AppColors.surface,
+                              fontSize: 23,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            yearsExperience == null
+                                ? 'ช่างบริการ FixMatch'
+                                : 'ประสบการณ์ $yearsExperience ปี',
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: AppColors.surface.withValues(alpha: 0.82),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (categories.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: categories
+                      .take(3)
+                      .map((category) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface.withValues(alpha: 0.13),
+                            borderRadius: BorderRadius.circular(30),
+                            border: Border.all(
+                              color: AppColors.surface.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: Text(
+                            category,
+                            style: AppTextStyles.label.copyWith(
+                              color: AppColors.surface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        );
+                      })
+                      .toList(growable: false),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _StatisticsGrid extends StatelessWidget {
+  const _StatisticsGrid({required this.yearsExperience});
+
+  final int? yearsExperience;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = constraints.maxWidth >= 620 ? 4 : 2;
+      return GridView.count(
+        crossAxisCount: columns,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        mainAxisExtent: 122,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          _StatCard(
+            icon: Icons.workspace_premium_outlined,
+            color: AppColors.secondary,
+            value: yearsExperience == null ? '—' : '$yearsExperience ปี',
+            label: 'ประสบการณ์',
+          ),
+          const _StatCard(
+            icon: Icons.task_alt_rounded,
+            color: AppColors.success,
+            value: '—',
+            label: 'งานสำเร็จ',
+          ),
+          const _StatCard(
+            icon: Icons.star_outline_rounded,
+            color: AppColors.warning,
+            value: '—',
+            label: 'คะแนนเฉลี่ย',
+          ),
+          const _StatCard(
+            icon: Icons.bolt_rounded,
+            color: AppColors.info,
+            value: '—',
+            label: 'อัตราตอบรับ',
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _StatCard extends StatelessWidget {
   const _StatCard({
     required this.icon,
+    required this.color,
     required this.value,
     required this.label,
   });
 
   final IconData icon;
+  final Color color;
   final String value;
   final String label;
 
   @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Icon(icon, color: color, size: 21),
+        Text(value, style: AppTextStyles.headingMedium),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.label.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ServiceAreaCard extends StatelessWidget {
+  const _ServiceAreaCard({required this.technician});
+
+  final RecommendedTechnician technician;
+
+  @override
   Widget build(BuildContext context) {
-    return _ContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final area = technician.serviceArea?.trim();
+    final hasArea = area?.isNotEmpty == true;
+    final radius = technician.serviceRadiusKm;
+
+    return _SurfaceCard(
+      child: Row(
         children: [
-          _IconContainer(icon: icon),
-          const SizedBox(height: 13),
-          Text(value, style: AppTextStyles.headingMedium),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: AppTextStyles.label.copyWith(color: Colors.grey.shade600),
+          const _IconBadge(
+            icon: Icons.location_on_outlined,
+            color: AppColors.secondary,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasArea ? area! : 'ยังไม่มีข้อมูลพื้นที่ให้บริการ',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: hasArea
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                  ),
+                ),
+                if (radius != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'รัศมีบริการ $radius กิโลเมตร',
+                    style: AppTextStyles.label.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
@@ -360,98 +461,121 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, required this.subtitle});
+class _ServiceChip extends StatelessWidget {
+  const _ServiceChip({required this.category});
+
+  final String category;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: AppColors.brandSoft,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          Icons.home_repair_service_outlined,
+          size: 17,
+          color: AppColors.brand,
+        ),
+        const SizedBox(width: 7),
+        Text(
+          category,
+          style: AppTextStyles.label.copyWith(
+            color: AppColors.customerNavy,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.subtitle});
 
   final String title;
   final String subtitle;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: AppTextStyles.headingMedium),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: AppTextStyles.label.copyWith(color: Colors.grey.shade600),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, style: AppTextStyles.headingMedium),
+      const SizedBox(height: 4),
+      Text(
+        subtitle,
+        style: AppTextStyles.label.copyWith(color: AppColors.textSecondary),
+      ),
+    ],
+  );
 }
 
-class _ContentCard extends StatelessWidget {
-  const _ContentCard({required this.child});
+class _SurfaceCard extends StatelessWidget {
+  const _SurfaceCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
 
   final Widget child;
+  final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE5EAF2)),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: padding,
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: child,
+  );
 }
 
-class _IconContainer extends StatelessWidget {
-  const _IconContainer({required this.icon});
+class _IconBadge extends StatelessWidget {
+  const _IconBadge({required this.icon, required this.color});
 
   final IconData icon;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: AppColors.customerNavySoft,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Icon(icon, color: AppColors.customerNavy),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    width: 46,
+    height: 46,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Icon(icon, color: color),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
+  const _EmptyState({required this.icon, required this.message});
 
   final IconData icon;
-  final String title;
   final String message;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Column(
       children: [
-        Icon(icon, size: 34, color: Colors.grey.shade400),
+        Icon(icon, size: 34, color: AppColors.textTertiary),
         const SizedBox(height: 10),
-        Text(
-          title,
-          style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 5),
         Text(
           message,
           textAlign: TextAlign.center,
-          style: AppTextStyles.label.copyWith(
-            color: Colors.grey.shade600,
+          style: AppTextStyles.bodySmall.copyWith(
+            color: AppColors.textSecondary,
             height: 1.5,
           ),
         ),
       ],
-    );
-  }
+    ),
+  );
 }
