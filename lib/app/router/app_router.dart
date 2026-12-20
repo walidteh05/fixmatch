@@ -1,4 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -19,6 +21,7 @@ import '../../features/customer/presentation/widgets/customer_theme_scope.dart';
 import '../../features/customer/data/customer_marketplace_repository.dart';
 import '../../features/customer/booking/presentation/screens/customer_booking_screen.dart';
 import '../../features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
+import '../../features/customer/booking/presentation/screens/customer_booking_review_screen.dart';
 import '../../features/customer/booking/domain/booking_models.dart';
 import '../../features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import '../../features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
@@ -30,6 +33,7 @@ import '../../features/technician/presentation/screens/technician_job_detail_scr
 import '../../features/technician/presentation/screens/technician_profile_screen.dart';
 import '../../features/technician/presentation/screens/technician_services_screen.dart';
 import '../../features/technician/presentation/screens/technician_rejected_screen.dart';
+import '../../features/technician/presentation/screens/technician_suspended_screen.dart';
 import 'app_routes.dart';
 
 String? technicianRouteForRole(String? role) {
@@ -71,12 +75,198 @@ Future<String?> _technicianRouteRedirect({
   }
 }
 
+Future<String?> authenticatedRouteForUser(User user) async {
+  try {
+    final client = Supabase.instance.client;
+    final profile = await client
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle();
+    final role = profile?['role']?.toString().trim().toLowerCase();
+
+    if (role == 'customer') return '/customer-home';
+    if (role != 'technician') return null;
+
+    final technician = await client
+        .from('technician_profiles')
+        .select('status, rejected_reason')
+        .eq('profile_id', user.id)
+        .maybeSingle();
+    final status = technician?['status']?.toString().trim().toLowerCase();
+    return technicianDestinationForStatus(
+      status,
+      rejectedReason: technician?['rejected_reason']?.toString(),
+    );
+  } catch (error, stackTrace) {
+    debugPrint('Could not resolve authenticated route: $error');
+    debugPrintStack(stackTrace: stackTrace);
+    return null;
+  }
+}
+
+String? technicianDestinationForStatus(
+  String? status, {
+  String? rejectedReason,
+}) => switch (status?.trim().toLowerCase()) {
+  'pending' => '/pending-approval',
+  'approved' => '/technician-home',
+  'rejected' => Uri(
+    path: '/technician-rejected',
+    queryParameters: {'reason': rejectedReason ?? ''},
+  ).toString(),
+  'suspended' => '/technician-suspended',
+  _ => null,
+};
+
+class _AuthRefreshNotifier extends ChangeNotifier {
+  _AuthRefreshNotifier(Stream<AuthState> events, {VoidCallback? onChange}) {
+    _subscription = events.listen(
+      (_) {
+        onChange?.call();
+        notifyListeners();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Auth state stream error: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      },
+    );
+  }
+
+  late final StreamSubscription<AuthState> _subscription;
+
+  @override
+  void dispose() {
+    unawaited(_subscription.cancel());
+    super.dispose();
+  }
+}
+
+bool _isAuthEntryRoute(String path) => const {
+  '/welcome',
+  '/welcome-new-member',
+  '/login-email',
+  '/login-password',
+  '/register-email',
+  '/choose-account-type',
+  '/forgot-password',
+}.contains(path);
+
+bool _isCustomerRoute(String path) =>
+    path.startsWith('/customer') ||
+    (path.startsWith('/technician/') && !path.startsWith('/technician/jobs/'));
+
+bool _isTechnicianRoute(String path) =>
+    path == '/technician-home' ||
+    path == '/technician-profile' ||
+    path == '/technician-services' ||
+    path == '/technician-jobs' ||
+    path.startsWith('/technician/jobs/') ||
+    path == '/pending-approval' ||
+    path == '/technician-rejected' ||
+    path == '/technician-suspended';
+
+bool _isProtectedRoute(String path) =>
+    _isCustomerRoute(path) ||
+    _isTechnicianRoute(path) ||
+    path == '/technician-application';
+
+String? authRedirectForPath({
+  required String path,
+  required bool hasSession,
+  required String? destination,
+}) {
+  if (!hasSession) {
+    if (_isProtectedRoute(path)) return '/login-email';
+    if (path == '/') return '/welcome';
+    return null;
+  }
+
+  if (destination == null) {
+    if (path == '/' || _isAuthEntryRoute(path) || _isProtectedRoute(path)) {
+      if (path == '/choose-account-type' ||
+          path == '/welcome-new-member' ||
+          path == '/customer-profile' ||
+          path == '/technician-application') {
+        return null;
+      }
+      if (path == '/') return null;
+      return '/';
+    }
+    return null;
+  }
+
+  if (path == '/') return destination;
+  if (_isAuthEntryRoute(path)) return destination;
+
+  if (path == '/customer-profile' && destination == '/customer-home') {
+    return null;
+  }
+  if (path == '/technician-application' &&
+      (destination == '/pending-approval' ||
+          destination == '/technician-home')) {
+    return destination == '/pending-approval' ? null : destination;
+  }
+
+  if (_isCustomerRoute(path) && !destination.startsWith('/customer')) {
+    return destination;
+  }
+  if (_isTechnicianRoute(path)) {
+    if (destination == '/pending-approval' &&
+        (path == '/pending-approval' || path == '/technician-application')) {
+      return null;
+    }
+    if (destination == '/technician-home' &&
+        (path == '/technician-home' ||
+            path == '/technician-profile' ||
+            path == '/technician-services' ||
+            path == '/technician-jobs' ||
+            path.startsWith('/technician/jobs/'))) {
+      return null;
+    }
+    if (path == destination ||
+        (destination.startsWith('/technician-rejected') &&
+            path == '/technician-rejected')) {
+      return null;
+    }
+    return destination;
+  }
+  return null;
+}
+
 GoRouter createAppRouter({
-  String initialLocation = '/welcome',
+  String initialLocation = '/',
   User? Function()? currentUserReader,
   Future<String?> Function(String profileId)? technicianRoleReader,
   Widget? loginEmailWidget,
+  Stream<AuthState>? authStateChanges,
+  Future<String?> Function(User user)? authenticatedRouteReader,
 }) {
+  String? cachedUserId;
+  Future<String?>? cachedDestination;
+  final authRefresh = authStateChanges == null
+      ? null
+      : _AuthRefreshNotifier(
+          authStateChanges,
+          onChange: () {
+            cachedUserId = null;
+            cachedDestination = null;
+          },
+        );
+  final resolveAuthenticatedRoute =
+      authenticatedRouteReader ??
+      (currentUserReader == null
+          ? authenticatedRouteForUser
+          : (User _) async => null);
+
+  Future<String?> destinationFor(User user) {
+    if (cachedUserId != user.id || cachedDestination == null) {
+      cachedUserId = user.id;
+      cachedDestination = resolveAuthenticatedRoute(user);
+    }
+    return cachedDestination!;
+  }
+
   Future<String?> technicianRedirect() => _technicianRouteRedirect(
     currentUserReader: currentUserReader,
     technicianRoleReader: technicianRoleReader,
@@ -84,8 +274,29 @@ GoRouter createAppRouter({
 
   return GoRouter(
     initialLocation: initialLocation,
+    refreshListenable: authRefresh,
+    redirect: (context, state) async {
+      final path = state.uri.path;
+      final user = currentUserReader == null
+          ? Supabase.instance.client.auth.currentUser
+          : currentUserReader();
+      if (user != null &&
+          currentUserReader != null &&
+          authenticatedRouteReader == null) {
+        return null;
+      }
+      final destination = user == null ? null : await destinationFor(user);
+      return authRedirectForPath(
+        path: path,
+        hasSession: user != null,
+        destination: destination,
+      );
+    },
     routes: [
-      GoRoute(path: '/', redirect: (context, state) => '/welcome'),
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const _AuthStartupScreen(),
+      ),
       GoRoute(
         path: '/welcome',
         name: AppRoute.welcome,
@@ -177,6 +388,11 @@ GoRouter createAppRouter({
         builder: (context, state) => TechnicianRejectedScreen(
           reason: state.uri.queryParameters['reason'] ?? '',
         ),
+      ),
+      GoRoute(
+        path: '/technician-suspended',
+        name: AppRoute.technicianSuspended,
+        builder: (context, state) => const TechnicianSuspendedScreen(),
       ),
       GoRoute(
         path: '/forgot-password',
@@ -317,8 +533,43 @@ GoRouter createAppRouter({
           ),
         ),
       ),
+      GoRoute(
+        path: '/customer/booking/review',
+        name: AppRoute.customerBookingReview,
+        redirect: (context, state) =>
+            Supabase.instance.client.auth.currentSession == null
+            ? '/login-email'
+            : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: CustomerBookingReviewScreen(
+            review: state.extra is CustomerBookingReviewArguments
+                ? state.extra! as CustomerBookingReviewArguments
+                : null,
+          ),
+        ),
+      ),
     ],
   );
 }
 
-final GoRouter appRouter = createAppRouter();
+final GoRouter appRouter = createAppRouter(
+  authStateChanges: Supabase.instance.client.auth.onAuthStateChange,
+);
+
+class _AuthStartupScreen extends StatelessWidget {
+  const _AuthStartupScreen();
+
+  @override
+  Widget build(BuildContext context) => const Directionality(
+    textDirection: TextDirection.ltr,
+    child: ColoredBox(
+      color: Color(0xFFFAF9F6),
+      child: Center(
+        child: SizedBox.square(
+          dimension: 28,
+          child: CircularProgressIndicator(strokeWidth: 2.5),
+        ),
+      ),
+    ),
+  );
+}

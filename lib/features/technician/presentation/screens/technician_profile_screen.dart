@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../auth/application/auth_providers.dart';
@@ -42,6 +44,7 @@ class _TechnicianProfileScreenState
   bool _syncingFields = false;
   TechnicianProfileRecord? _lastRecord;
   final Set<String> _dirtyFields = {};
+  bool _signingOut = false;
 
   @override
   void initState() {
@@ -97,6 +100,22 @@ class _TechnicianProfileScreenState
       _radius.text = record.serviceRadiusKm?.toString() ?? '';
     }
     _syncingFields = false;
+  }
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
+    try {
+      await ref.read(authRepositoryProvider).signOut();
+      if (mounted) context.goNamed(AppRoute.loginEmail);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign out failed. Please try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
   }
 
   Future<void> _save(String id) async {
@@ -404,6 +423,25 @@ class _TechnicianProfileScreenState
                                   .toList(),
                             ),
                         ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _signingOut ? null : _signOut,
+                      icon: _signingOut
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.logout_rounded),
+                      label: Text(_signingOut ? 'Signing out…' : 'Sign out'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        minimumSize: const Size.fromHeight(52),
+                        side: const BorderSide(color: AppColors.error),
                       ),
                     ),
                   ),

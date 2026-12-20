@@ -13,6 +13,7 @@ import '../../application/customer_booking_providers.dart';
 import '../../domain/booking_models.dart';
 import '../widgets/booking_progress_stepper.dart';
 import '../widgets/booking_section_card.dart';
+import 'customer_booking_review_screen.dart';
 
 class CustomerBookingScreen extends ConsumerStatefulWidget {
   const CustomerBookingScreen({
@@ -111,14 +112,6 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
     setState(() => _selectedTime = time);
   }
 
-  String _formatDateTime(BuildContext context, DateTime value) {
-    final local = value.toLocal();
-    final date = MaterialLocalizations.of(context).formatMediumDate(local);
-    final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(local));
-    return '$date · $time';
-  }
-
   String _formatAddress(CustomerAddress address) =>
       '${address.addressLine}, ${address.subdistrict}, ${address.district}, '
       '${address.province} ${address.postalCode}';
@@ -136,63 +129,24 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
       _submitError = null;
     });
     if (!_isValid) return;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('ตรวจสอบการจอง'),
-        content: SizedBox(
-          width: 460,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const BookingProgressStepper(activeStep: 1),
-                const SizedBox(height: 22),
-                _ReviewLine(label: 'ช่าง', value: widget.technicianName),
-                _ReviewLine(label: 'บริการ', value: _selectedCategory!.name),
-                _ReviewLine(
-                  label: 'ที่อยู่',
-                  value:
-                      '${_selectedAddress!.label}: '
-                      '${_formatAddress(_selectedAddress!)}',
-                ),
-                _ReviewLine(
-                  label: 'วันและเวลานัดหมาย',
-                  value: _formatDateTime(context, _scheduledAt!),
-                ),
-                _ReviewLine(
-                  label: 'รายละเอียดปัญหา',
-                  value: _problemController.text.trim(),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('แก้ไข'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirmBookingButton'),
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              _submitBooking();
-            },
-            child: const Text('ยืนยันการจอง'),
-          ),
-        ],
+    context.pushNamed<void>(
+      AppRoute.customerBookingReview,
+      extra: CustomerBookingReviewArguments(
+        technicianName: widget.technicianName,
+        category: _selectedCategory!,
+        address: _selectedAddress!,
+        scheduledAt: _scheduledAt!,
+        problemDescription: _problemController.text.trim(),
+        onConfirm: _submitBooking,
       ),
     );
   }
 
-  Future<void> _submitBooking() async {
-    if (_submitting || !_isValid) return;
+  Future<String?> _submitBooking() async {
+    if (_submitting || !_isValid) return 'กรุณาตรวจสอบข้อมูลการจองอีกครั้ง';
     final user = ref.read(currentUserProvider);
     if (user == null) {
-      setState(() => _submitError = 'Your session has expired. Sign in again.');
-      return;
+      return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง';
     }
     setState(() {
       _submitting = true;
@@ -209,7 +163,7 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
       final bookingId = await ref
           .read(customerBookingRepositoryProvider)
           .createBooking(request);
-      if (!mounted) return;
+      if (!mounted) return null;
       context.goNamed(
         AppRoute.customerBookingConfirmation,
         extra: BookingConfirmation(
@@ -220,18 +174,22 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
           scheduledAt: _scheduledAt!,
         ),
       );
+      return null;
     } on PostgrestException catch (error) {
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
         _submitError = error.code == 'PGRST202'
             ? 'Booking creation is not available yet. Please try again later.'
             : 'We could not create your booking. Check your connection and try again.';
       });
+      return _submitError;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() {
-        _submitError = 'We could not create your booking. Check your connection and try again.';
+        _submitError =
+            'ส่งคำขอจองไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
       });
+      return _submitError;
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -1001,26 +959,6 @@ class _DefaultBadge extends StatelessWidget {
         color: AppColors.brandHover,
         fontWeight: FontWeight.w600,
       ),
-    ),
-  );
-}
-
-class _ReviewLine extends StatelessWidget {
-  const _ReviewLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppTextStyles.label),
-        const SizedBox(height: 2),
-        Text(value, style: AppTextStyles.bodyMedium),
-      ],
     ),
   );
 }

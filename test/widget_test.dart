@@ -26,6 +26,7 @@ void main() {
 
   testWidgets('FixMatch app opens the welcome screen', (tester) async {
     await tester.pumpWidget(const FixMatchApp());
+    await tester.pumpAndSettle();
 
     expect(find.text('บริการซ่อมบ้าน เริ่มต้นได้ที่นี่'), findsOneWidget);
   });

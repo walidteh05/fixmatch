@@ -182,14 +182,7 @@ class _LoginPasswordScreenState extends ConsumerState<LoginPasswordScreen> {
           );
           break;
         case 'suspended':
-          await ref.read(authRepositoryProvider).signOut();
-          messenger?.showSnackBar(
-            const SnackBar(
-              content: Text(
-                'บัญชีช่างของคุณถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ',
-              ),
-            ),
-          );
+          router.goNamed(AppRoute.technicianSuspended);
           break;
         default:
           await ref.read(authRepositoryProvider).signOut();

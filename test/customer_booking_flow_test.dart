@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ import 'package:fixmatch/features/customer/booking/data/customer_booking_reposit
 import 'package:fixmatch/features/customer/booking/domain/booking_models.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_screen.dart';
+import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_review_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/widgets/booking_progress_stepper.dart';
 import 'package:fixmatch/features/customer/data/customer_address_repository.dart';
 
@@ -170,15 +173,13 @@ void main() {
     await tester.pumpWidget(_app(repository, router));
     await tester.pumpAndSettle();
     await _fillAndOpenReview(tester);
+    expect(find.byType(CustomerBookingReviewScreen), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text(
-          '\u0e15\u0e23\u0e27\u0e08\u0e2a\u0e2d\u0e1a\u0e01\u0e32\u0e23\u0e08\u0e2d\u0e07',
-        ),
-      ),
+      find.byKey(const ValueKey('bookingReviewSummaryBanner')),
       findsOneWidget,
     );
+    expect(find.text('Electrical repair'), findsOneWidget);
+    expect(find.text('The kitchen light is not working.'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
     await tester.pumpAndSettle();
 
@@ -193,6 +194,96 @@ void main() {
       repository.lastRequest?.problemDescription,
       'The kitchen light is not working.',
     );
+  });
+
+  testWidgets('back from review keeps the entered form values', (tester) async {
+    _useStandardViewport(tester);
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(_FakeBookingRepository(), router));
+    await tester.pumpAndSettle();
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('reviewBookingBackButton')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomerBookingScreen), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('bookingProblemField')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('bookingProblemField')))
+          .controller
+          ?.text,
+      'The kitchen light is not working.',
+    );
+  });
+
+  testWidgets('review layout fits 320, 390 and 800 pixel widths', (
+    tester,
+  ) async {
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 1000);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomerBookingReviewScreen(
+            review: CustomerBookingReviewArguments(
+              technicianName: 'Test Technician',
+              category: _category,
+              address: _address,
+              scheduledAt: DateTime.now().add(const Duration(days: 1)),
+              problemDescription:
+                  'A long problem description for layout testing.',
+              onConfirm: () async => null,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('confirmBookingButton')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingReviewSummaryBanner')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('confirm CTA disables while booking submission is pending', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final repository = _FakeBookingRepository()..hold = Completer<void>();
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(repository, router));
+    await tester.pumpAndSettle();
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pump();
+    expect(repository.createCalls, 1);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('confirmBookingButton')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    repository.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(repository.createCalls, 1);
   });
 
   testWidgets('shows unavailable RPC error and permits a later retry', (
@@ -222,8 +313,6 @@ void main() {
     expect(repository.createCalls, 1);
     expect(find.text('Booking request sent'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('reviewBookingButton')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
     await tester.pumpAndSettle();
 
@@ -328,6 +417,13 @@ GoRouter _router() => GoRouter(
         confirmation: state.extra as BookingConfirmation?,
       ),
     ),
+    GoRoute(
+      path: '/review',
+      name: AppRoute.customerBookingReview,
+      builder: (context, state) => CustomerBookingReviewScreen(
+        review: state.extra as CustomerBookingReviewArguments?,
+      ),
+    ),
   ],
 );
 
@@ -335,6 +431,7 @@ class _FakeBookingRepository implements CustomerBookingRepository {
   int createCalls = 0;
   CreateBookingRequest? lastRequest;
   Object? createError;
+  Completer<void>? hold;
 
   @override
   Future<List<BookingServiceCategory>> loadTechnicianCategories({
@@ -345,6 +442,7 @@ class _FakeBookingRepository implements CustomerBookingRepository {
   Future<String> createBooking(CreateBookingRequest request) async {
     createCalls++;
     lastRequest = request;
+    await hold?.future;
     final error = createError;
     if (error != null) {
       createError = null;
