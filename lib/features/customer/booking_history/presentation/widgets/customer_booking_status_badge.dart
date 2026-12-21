@@ -12,10 +12,10 @@ class CustomerBookingStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (status) {
       CustomerBookingStatus.pending => AppColors.warning,
-      CustomerBookingStatus.accepted ||
-      CustomerBookingStatus.inProgress => AppColors.info,
+      CustomerBookingStatus.accepted => AppColors.info,
+      CustomerBookingStatus.inProgress => AppColors.brand,
       CustomerBookingStatus.completed => AppColors.success,
-      CustomerBookingStatus.rejected ||
+      CustomerBookingStatus.rejected => AppColors.error,
       CustomerBookingStatus.cancelled => AppColors.textSecondary,
     };
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -28,7 +29,7 @@ final _customer = User.fromJson({
 });
 
 void main() {
-  testWidgets('shows upcoming and past bookings with backend status labels', (
+  testWidgets('switches active and past booking tabs with live counts', (
     tester,
   ) async {
     final repository = _FakeHistoryRepository([
@@ -39,14 +40,20 @@ void main() {
     await tester.pumpWidget(_historyApp(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('Upcoming / Active'), findsOneWidget);
-    expect(find.text('Past bookings'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('History Technician'), findsNWidgets(2));
-    expect(find.text('Air conditioning'), findsNWidgets(2));
-    expect(find.textContaining(_pendingId), findsOneWidget);
-    expect(find.textContaining(_pastId), findsOneWidget);
+    expect(find.text('กำลังดำเนินการ (1)'), findsOneWidget);
+    expect(find.text('ประวัติ'), findsOneWidget);
+    expect(find.text('รอช่างตอบกลับ'), findsOneWidget);
+    expect(find.text('เสร็จสิ้น'), findsNothing);
+    expect(find.text('History Technician'), findsOneWidget);
+    expect(find.text('Air conditioning'), findsOneWidget);
+    expect(find.text('#98700000'), findsOneWidget);
+
+    await tester.tap(find.text('ประวัติ'));
+    await tester.pumpAndSettle();
+    expect(find.text('เสร็จสิ้น'), findsOneWidget);
+    expect(find.text('รอช่างตอบกลับ'), findsNothing);
+    expect(find.text('History Technician'), findsOneWidget);
+    expect(find.text('#98700000'), findsOneWidget);
   });
 
   testWidgets('shows empty state for a customer with no bookings', (
@@ -55,7 +62,7 @@ void main() {
     await tester.pumpWidget(_historyApp(_FakeHistoryRepository([])));
     await tester.pumpAndSettle();
 
-    expect(find.text('No bookings yet'), findsOneWidget);
+    expect(find.text('ยังไม่มีรายการจอง'), findsOneWidget);
   });
 
   testWidgets('shows loading, retries an error, and then displays bookings', (
@@ -72,7 +79,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     repository.historyRequestGate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Could not load bookings'), findsOneWidget);
+    expect(find.text('โหลดรายการจองไม่สำเร็จ'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('retryCustomerBookingHistory')));
     await tester.pumpAndSettle();
@@ -135,10 +142,145 @@ void main() {
     await tester.tap(find.byKey(ValueKey('customerBooking-$_pendingId')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Booking details'), findsOneWidget);
-    expect(find.text('Accepted'), findsOneWidget);
+    expect(find.text('รายละเอียดการจอง'), findsOneWidget);
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsWidgets);
     expect(find.text('The air conditioner is leaking.'), findsOneWidget);
-    expect(find.textContaining(_pendingId), findsOneWidget);
+    expect(
+      find.text('#${_pendingId.substring(0, 8).toUpperCase()}'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('details show truthful progress and copy the full booking ID', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.pending),
+    ]);
+    final clipboardCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        clipboardCalls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('customerBookingSummaryCard')),
+      findsOneWidget,
+    );
+    expect(find.text('รอช่างตอบกลับ'), findsWidgets);
+    expect(find.text('ยืนยันนัดหมาย'), findsOneWidget);
+    expect(find.textContaining('ธ.ค. 2569'), findsOneWidget);
+    expect(find.text('รายละเอียดปัญหา'), findsOneWidget);
+    expect(find.text('รูปภาพประกอบ'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('copyCustomerBookingId')));
+    await tester.pumpAndSettle();
+
+    final setDataCalls = clipboardCalls
+        .where((call) => call.method == 'Clipboard.setData')
+        .toList();
+    expect(setDataCalls, hasLength(1));
+    expect(setDataCalls.single.arguments['text'], _pendingId);
+    expect(find.text('คัดลอกรหัสการจองแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('details remain usable on narrow, standard and wide screens', (
+    tester,
+  ) async {
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 1000);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('customerBookingSummaryCard')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cancelCustomerBooking')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('renders full details for every booking status', (tester) async {
+    final statuses = CustomerBookingStatus.values;
+    for (final status in statuses) {
+      final repository = _FakeHistoryRepository([_booking(_pendingId, status)]);
+      await tester.pumpWidget(_customerDetailApp(repository));
+      await tester.pumpAndSettle();
+
+      expect(find.text('รายละเอียดการจอง'), findsOneWidget, reason: '$status');
+      expect(
+        tester.getSize(find.byType(ListView)).height,
+        greaterThan(0),
+        reason:
+            '$status details viewport must remain visible above the action bar',
+      );
+      expect(
+        find.byKey(const ValueKey('customerBookingSummaryCard')),
+        findsOneWidget,
+        reason: '$status summary',
+      );
+      expect(find.text('รายละเอียดปัญหา'), findsOneWidget, reason: '$status');
+      expect(
+        find.text('วันและเวลาที่นัดหมาย'),
+        findsOneWidget,
+        reason: '$status appointment',
+      );
+      expect(
+        find.text('History Technician'),
+        findsOneWidget,
+        reason: '$status',
+      );
+      expect(
+        find.byKey(const ValueKey('cancelCustomerBooking')),
+        status.canCustomerCancel ? findsOneWidget : findsNothing,
+        reason: '$status cancellation action',
+      );
+      expect(tester.takeException(), isNull, reason: '$status layout');
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('shows cancellation reason in Thai instead of raw code', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _customerDetailApp(
+        _FakeHistoryRepository([
+          _booking(
+            _pendingId,
+            CustomerBookingStatus.cancelled,
+            cancellationReasonCode: 'customer_request',
+          ),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ลูกค้าขอยกเลิกการจอง'), findsOneWidget);
+    expect(find.text('customer_request'), findsNothing);
   });
 
   testWidgets('does not reveal a booking when the detail RPC returns no row', (
@@ -160,7 +302,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Booking unavailable'), findsOneWidget);
+    expect(find.text('ไม่พบรายการจอง'), findsOneWidget);
   });
 
   testWidgets('customer can cancel pending booking after confirmation', (
@@ -186,14 +328,14 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('cancelCustomerBooking')));
     await tester.pumpAndSettle();
-    expect(find.text('Cancel booking?'), findsOneWidget);
+    expect(find.text('ยืนยันการยกเลิกการจอง'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('confirmCustomerBookingCancellation')),
     );
     await tester.pumpAndSettle();
 
     expect(repository.cancelCalls, 1);
-    expect(find.text('Booking cancelled.'), findsOneWidget);
+    expect(find.text('ยกเลิกรายการจองแล้ว'), findsOneWidget);
     expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
   });
 
@@ -204,12 +346,12 @@ void main() {
     await tester.pumpWidget(_customerDetailApp(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('Accepted'), findsOneWidget);
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsWidgets);
     expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsOneWidget);
     await _confirmCancellation(tester);
 
     expect(repository.cancelCalls, 1);
-    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('ยกเลิกแล้ว'), findsWidgets);
   });
 
   testWidgets('disables duplicate cancellation while request is pending', (
@@ -265,12 +407,10 @@ void main() {
     expect(repository.cancelCalls, 1);
     expect(repository.detailCalls, greaterThan(1));
     expect(repository.historyCalls, greaterThan(0));
-    expect(find.text('In progress'), findsOneWidget);
+    expect(find.text('กำลังดำเนินงาน'), findsWidgets);
     expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
     expect(
-      find.text(
-        'Booking status changed to In progress; it can no longer be cancelled.',
-      ),
+      find.text('สถานะเปลี่ยนเป็น กำลังดำเนินงาน จึงยกเลิกไม่ได้'),
       findsOneWidget,
     );
   });
@@ -294,13 +434,11 @@ void main() {
 
     expect(repository.cancelCalls, 1);
     expect(
-      find.text(
-        'The booking service rejected the cancellation request. Please try again.',
-      ),
+      find.text('ระบบไม่สามารถยกเลิกรายการนี้ได้ กรุณาลองอีกครั้ง'),
       findsOneWidget,
     );
-    expect(find.text('Booking cancelled.'), findsNothing);
-    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('ยกเลิกรายการจองแล้ว'), findsNothing);
+    expect(find.text('รอช่างตอบกลับ'), findsWidgets);
   });
 
   testWidgets('reports timeout separately from an RPC rejection', (
@@ -318,12 +456,10 @@ void main() {
     await _confirmCancellation(tester);
 
     expect(
-      find.text(
-        'The cancellation request timed out. Check your connection and try again.',
-      ),
+      find.text('คำขอยกเลิกหมดเวลา ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง'),
       findsOneWidget,
     );
-    expect(find.text('Booking cancelled.'), findsNothing);
+    expect(find.text('ยกเลิกรายการจองแล้ว'), findsNothing);
   });
 
   testWidgets('reports network errors separately from RPC errors', (
@@ -341,12 +477,10 @@ void main() {
     await _confirmCancellation(tester);
 
     expect(
-      find.text(
-        'Could not connect to the booking service. Check your connection and try again.',
-      ),
+      find.text('เชื่อมต่อบริการไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง'),
       findsOneWidget,
     );
-    expect(find.text('Booking cancelled.'), findsNothing);
+    expect(find.text('ยกเลิกรายการจองแล้ว'), findsNothing);
   });
 
   testWidgets('reports already cancelled when refreshed status is cancelled', (
@@ -366,9 +500,9 @@ void main() {
 
     await _confirmCancellation(tester);
 
-    expect(find.text('Cancelled'), findsOneWidget);
-    expect(find.text('This booking was already cancelled.'), findsOneWidget);
-    expect(find.text('Booking cancelled.'), findsNothing);
+    expect(find.text('ยกเลิกแล้ว'), findsWidgets);
+    expect(find.text('รายการนี้ถูกยกเลิกไปแล้ว'), findsOneWidget);
+    expect(find.text('ยกเลิกรายการจองแล้ว'), findsNothing);
   });
 
   testWidgets('RPC success remains success when both refreshes fail', (
@@ -387,12 +521,10 @@ void main() {
 
     expect(repository.cancelCalls, 1);
     expect(
-      find.text(
-        'Cancellation confirmed. Could not refresh the latest booking status.',
-      ),
+      find.text('ยืนยันการยกเลิกแล้ว แต่โหลดสถานะล่าสุดไม่สำเร็จ'),
       findsOneWidget,
     );
-    expect(find.text('Could not cancel this booking.'), findsNothing);
+    expect(find.text('ยกเลิกรายการไม่สำเร็จ กรุณาลองอีกครั้ง'), findsNothing);
   });
 
   testWidgets('customer without an available owned booking cannot cancel', (
@@ -418,7 +550,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Booking unavailable'), findsOneWidget);
+    expect(find.text('ไม่พบรายการจอง'), findsOneWidget);
     expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
     expect(repository.cancelCalls, 0);
   });
@@ -478,23 +610,27 @@ Future<void> _confirmCancellation(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-CustomerBookingHistoryItem _booking(String id, CustomerBookingStatus status) =>
-    CustomerBookingHistoryItem(
-      bookingId: id,
-      technicianName: 'History Technician',
-      serviceCategoryId: '98600000-0000-4000-8000-000000000001',
-      serviceCategoryName: 'Air conditioning',
-      scheduledAt: DateTime.utc(2026, 12, 10, 10),
-      problemDescription: 'The air conditioner is leaking.',
-      status: status,
-      createdAt: DateTime.utc(2026, 12, 8),
-      acceptedAt: status == CustomerBookingStatus.accepted
-          ? DateTime.utc(2026, 12, 8, 11)
-          : null,
-      completedAt: status == CustomerBookingStatus.completed
-          ? DateTime.utc(2026, 12, 9, 11)
-          : null,
-    );
+CustomerBookingHistoryItem _booking(
+  String id,
+  CustomerBookingStatus status, {
+  String? cancellationReasonCode,
+}) => CustomerBookingHistoryItem(
+  bookingId: id,
+  technicianName: 'History Technician',
+  serviceCategoryId: '98600000-0000-4000-8000-000000000001',
+  serviceCategoryName: 'Air conditioning',
+  scheduledAt: DateTime.utc(2026, 12, 10, 10),
+  problemDescription: 'The air conditioner is leaking.',
+  status: status,
+  cancellationReasonCode: cancellationReasonCode,
+  createdAt: DateTime.utc(2026, 12, 8),
+  acceptedAt: status == CustomerBookingStatus.accepted
+      ? DateTime.utc(2026, 12, 8, 11)
+      : null,
+  completedAt: status == CustomerBookingStatus.completed
+      ? DateTime.utc(2026, 12, 9, 11)
+      : null,
+);
 
 class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
   _FakeHistoryRepository(this.bookings);

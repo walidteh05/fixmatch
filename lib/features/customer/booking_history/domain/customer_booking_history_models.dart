@@ -1,10 +1,10 @@
 enum CustomerBookingStatus {
-  pending('pending', 'Pending'),
-  accepted('accepted', 'Accepted'),
-  rejected('rejected', 'Rejected'),
-  cancelled('cancelled', 'Cancelled'),
-  inProgress('in_progress', 'In progress'),
-  completed('completed', 'Completed');
+  pending('pending', 'รอช่างตอบกลับ'),
+  accepted('accepted', 'ยืนยันนัดหมายแล้ว'),
+  rejected('rejected', 'ช่างปฏิเสธงาน'),
+  cancelled('cancelled', 'ยกเลิกแล้ว'),
+  inProgress('in_progress', 'กำลังดำเนินงาน'),
+  completed('completed', 'เสร็จสิ้น');
 
   const CustomerBookingStatus(this.databaseValue, this.label);
 

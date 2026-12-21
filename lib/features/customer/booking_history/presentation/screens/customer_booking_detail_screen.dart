@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -10,6 +11,7 @@ import '../../../../../app/theme/app_text_styles.dart';
 import '../../../../auth/application/auth_providers.dart';
 import '../../application/customer_booking_history_providers.dart';
 import '../../domain/customer_booking_history_models.dart';
+import '../customer_booking_presentation_helpers.dart';
 import '../widgets/customer_booking_status_badge.dart';
 
 class CustomerBookingDetailScreen extends ConsumerStatefulWidget {
@@ -31,38 +33,44 @@ class _CustomerBookingDetailScreenState
     final user = ref.watch(currentUserProvider);
     final detailProvider = customerBookingDetailProvider(widget.bookingId);
     final detail = ref.watch(detailProvider);
+    final booking = detail.asData?.value;
+    final canCancel = user != null && booking?.status.canCustomerCancel == true;
+
     return Scaffold(
       backgroundColor: AppColors.customerBackground,
       appBar: AppBar(
         backgroundColor: AppColors.customerBackground,
-        title: const Text('Booking details'),
+        title: const Text('รายละเอียดการจอง'),
+        actions: const [_FixMatchBranding()],
       ),
       body: SafeArea(
-        child: detail.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, stackTrace) => _DetailMessage(
-            title: 'Could not load booking',
-            message: 'Check your connection and try again.',
-            action: TextButton.icon(
-              key: const ValueKey('retryCustomerBookingDetail'),
-              onPressed: () => ref.invalidate(detailProvider),
-              icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Retry'),
-            ),
-          ),
-          data: (booking) => booking == null
-              ? const _DetailMessage(
-                  title: 'Booking unavailable',
-                  message: 'This booking could not be found.',
-                )
-              : _BookingDetails(
-                  booking: booking,
-                  canCancel: user != null && booking.status.canCustomerCancel,
-                  submitting: _submitting,
-                  onCancel: _submitting ? null : _confirmCancel,
+        bottom: false,
+        child: booking != null
+            ? _BookingDetails(booking: booking)
+            : detail.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, stackTrace) => _DetailMessage(
+                  title: 'โหลดรายละเอียดไม่สำเร็จ',
+                  message: 'ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง',
+                  action: TextButton.icon(
+                    key: const ValueKey('retryCustomerBookingDetail'),
+                    onPressed: () => ref.invalidate(detailProvider),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('ลองอีกครั้ง'),
+                  ),
                 ),
-        ),
+                data: (_) => const _DetailMessage(
+                  title: 'ไม่พบรายการจอง',
+                  message: 'ไม่พบรายการนี้ หรือคุณไม่มีสิทธิ์ดูรายละเอียด',
+                ),
+              ),
       ),
+      bottomNavigationBar: canCancel
+          ? _CancelBookingBar(
+              submitting: _submitting,
+              onPressed: _submitting ? null : _confirmCancel,
+            )
+          : null,
     );
   }
 
@@ -70,17 +78,17 @@ class _CustomerBookingDetailScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Cancel booking?'),
-        content: const Text('This booking will be cancelled.'),
+        title: const Text('ยืนยันการยกเลิกการจอง'),
+        content: const Text('ต้องการยกเลิกรายการจองนี้หรือไม่'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep booking'),
+            child: const Text('กลับไป'),
           ),
           FilledButton(
             key: const ValueKey('confirmCustomerBookingCancellation'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Cancel booking'),
+            child: const Text('ยืนยันยกเลิก'),
           ),
         ],
       ),
@@ -97,23 +105,19 @@ class _CustomerBookingDetailScreenState
       } catch (error, stackTrace) {
         _logCancellationError('RPC', error, stackTrace);
         final refresh = await _refresh(detailProvider);
-        if (mounted) {
-          _showMessage(_rpcFailureMessage(error, refresh.booking));
-        }
+        if (mounted) _showMessage(_rpcFailureMessage(error, refresh.booking));
         return;
       }
 
       final refresh = await _refresh(detailProvider);
       if (!mounted) return;
       if (refresh.booking?.status == CustomerBookingStatus.cancelled) {
-        _showMessage('Booking cancelled.');
+        _showMessage('ยกเลิกรายการจองแล้ว');
       } else if (refresh.booking == null &&
           (refresh.detailError != null || refresh.historyError != null)) {
-        _showMessage(
-          'Cancellation confirmed. Could not refresh the latest booking status.',
-        );
+        _showMessage('ยืนยันการยกเลิกแล้ว แต่โหลดสถานะล่าสุดไม่สำเร็จ');
       } else {
-        _showMessage('Cancellation confirmed.');
+        _showMessage('ยืนยันการยกเลิกแล้ว');
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -165,38 +169,38 @@ class _CustomerBookingDetailScreenState
   ) {
     final refreshFailed = latestBooking == null;
     if (latestBooking?.status == CustomerBookingStatus.cancelled) {
-      return 'This booking was already cancelled.';
+      return 'รายการนี้ถูกยกเลิกไปแล้ว';
     }
     if (error is PostgrestException && error.code == '42501') {
       if (latestBooking == null) {
         return refreshFailed
-            ? 'Cancellation was rejected. You may not have permission, or the booking is unavailable; the latest status could not be loaded.'
-            : 'You do not have permission to cancel this booking, or it is unavailable.';
+            ? 'ยกเลิกไม่สำเร็จ อาจไม่มีสิทธิ์หรือไม่พบรายการ และโหลดสถานะล่าสุดไม่ได้'
+            : 'คุณไม่มีสิทธิ์ยกเลิกรายการนี้ หรือไม่พบรายการจอง';
       }
       if (!latestBooking.status.canCustomerCancel) {
-        return 'Booking status changed to ${latestBooking.status.label}; it can no longer be cancelled.';
+        return 'สถานะเปลี่ยนเป็น ${latestBooking.status.label} จึงยกเลิกไม่ได้';
       }
-      return 'You do not have permission to cancel this booking.';
+      return 'คุณไม่มีสิทธิ์ยกเลิกรายการนี้';
     }
     if (error is FormatException) {
-      return 'The cancellation response could not be verified. Check the latest status and try again.';
+      return 'ตรวจสอบผลการยกเลิกไม่ได้ กรุณาตรวจสอบสถานะล่าสุดแล้วลองอีกครั้ง';
     }
     if (error is TimeoutException) {
-      return 'The cancellation request timed out. Check your connection and try again.';
+      return 'คำขอยกเลิกหมดเวลา ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
     }
     if (error is SocketException) {
       return refreshFailed
-          ? 'Could not connect to the booking service or load the latest status. Check your connection and try again.'
-          : 'Could not connect to the booking service. Check your connection and try again.';
+          ? 'เชื่อมต่อบริการหรือโหลดสถานะล่าสุดไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง'
+          : 'เชื่อมต่อบริการไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
     }
     if (error is PostgrestException) {
       return refreshFailed
-          ? 'The booking service rejected the cancellation request, and the latest status could not be loaded.'
-          : 'The booking service rejected the cancellation request. Please try again.';
+          ? 'ระบบปฏิเสธการยกเลิก และโหลดสถานะล่าสุดไม่ได้'
+          : 'ระบบไม่สามารถยกเลิกรายการนี้ได้ กรุณาลองอีกครั้ง';
     }
     return refreshFailed
-        ? 'Cancellation failed and the latest status could not be loaded. Please try again.'
-        : 'Cancellation failed. Please try again.';
+        ? 'ยกเลิกไม่สำเร็จและโหลดสถานะล่าสุดไม่ได้ กรุณาลองอีกครั้ง'
+        : 'ยกเลิกรายการไม่สำเร็จ กรุณาลองอีกครั้ง';
   }
 
   void _logCancellationError(
@@ -242,92 +246,590 @@ class _CancellationRefresh {
 }
 
 class _BookingDetails extends StatelessWidget {
-  const _BookingDetails({
-    required this.booking,
-    required this.canCancel,
-    required this.submitting,
-    required this.onCancel,
-  });
+  const _BookingDetails({required this.booking});
 
   final CustomerBookingHistoryItem booking;
-  final bool canCancel;
-  final bool submitting;
-  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final localTime = booking.scheduledAt.toLocal();
-    final date = MaterialLocalizations.of(context).formatMediumDate(localTime);
-    final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(localTime));
-    final reason =
-        booking.rejectionReasonDetail ??
-        booking.cancellationReasonDetail ??
-        booking.rejectionReasonCode ??
-        booking.cancellationReasonCode;
+    final description = booking.problemDescription?.trim();
+    final reasonDetail = booking.status == CustomerBookingStatus.rejected
+        ? booking.rejectionReasonDetail
+        : booking.cancellationReasonDetail;
+    final reasonCode = booking.status == CustomerBookingStatus.rejected
+        ? booking.rejectionReasonCode
+        : booking.cancellationReasonCode;
+    final reason = _bookingReasonMessage(reasonDetail, reasonCode);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
-        Text(booking.serviceCategoryName, style: AppTextStyles.headingLarge),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: CustomerBookingStatusBadge(status: booking.status),
-        ),
-        const SizedBox(height: 24),
-        _DetailRow(label: 'Booking ID', value: booking.bookingId),
-        _DetailRow(
-          label: 'Technician',
-          value: booking.technicianName ?? 'Technician unavailable',
-        ),
-        _DetailRow(label: 'Service', value: booking.serviceCategoryName),
-        _DetailRow(label: 'Scheduled', value: '$date · $time'),
-        _DetailRow(
-          label: 'Problem',
-          value:
-              booking.problemDescription ?? 'Problem details are unavailable.',
-        ),
-        if (reason != null && reason.trim().isNotEmpty)
-          _DetailRow(label: 'Update', value: reason),
-        if (canCancel) ...[
-          const SizedBox(height: 8),
-          OutlinedButton(
-            key: const ValueKey('cancelCustomerBooking'),
-            onPressed: onCancel,
-            child: submitting
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Cancel booking'),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _BookingSummary(booking: booking),
+                const SizedBox(height: 12),
+                _TechnicianCard(booking: booking),
+                const SizedBox(height: 12),
+                _ProblemCard(
+                  description: description == null || description.isEmpty
+                      ? 'ไม่มีรายละเอียดปัญหา'
+                      : description,
+                ),
+                const SizedBox(height: 12),
+                _AppointmentCard(booking: booking),
+                if (reason != null) ...[
+                  const SizedBox(height: 12),
+                  _InformationCard(
+                    icon: Icons.info_outline_rounded,
+                    title: booking.status == CustomerBookingStatus.rejected
+                        ? 'เหตุผลที่ช่างปฏิเสธ'
+                        : 'หมายเหตุการยกเลิก',
+                    message: reason,
+                  ),
+                ],
+              ],
+            ),
           ),
-        ],
+        ),
       ],
     );
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+String? _bookingReasonMessage(String? detail, String? code) {
+  final description = detail?.trim();
+  if (description != null && description.isNotEmpty) return description;
 
-  final String label;
-  final String value;
+  return switch (code?.trim().toLowerCase()) {
+    'customer_request' => 'ลูกค้าขอยกเลิกการจอง',
+    'technician_request' => 'ช่างขอยกเลิกการจอง',
+    'schedule_conflict' => 'ไม่สามารถนัดหมายตามเวลาที่เลือกได้',
+    null || '' => null,
+    _ => 'ไม่สามารถระบุเหตุผลได้',
+  };
+}
+
+class _BookingSummary extends StatelessWidget {
+  const _BookingSummary({required this.booking});
+
+  final CustomerBookingHistoryItem booking;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
+  Widget build(BuildContext context) {
+    final color = customerBookingServiceColor(booking.serviceCategoryName);
+    return Container(
+      key: const ValueKey('customerBookingSummaryCard'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.brandSoft,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.brand.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: AppColors.brand.withValues(alpha: 0.11),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  customerBookingServiceIcon(booking.serviceCategoryName),
+                  size: 29,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      booking.serviceCategoryName,
+                      style: AppTextStyles.headingSmall.copyWith(
+                        color: AppColors.customerNavy,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '#${_shortBookingId(booking.bookingId)}',
+                            key: const ValueKey('customerBookingIdShort'),
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('copyCustomerBookingId'),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: booking.bookingId),
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                const SnackBar(
+                                  content: Text('คัดลอกรหัสการจองแล้ว'),
+                                ),
+                              );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 19),
+                          color: AppColors.brand,
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'คัดลอกรหัสการจอง',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: CustomerBookingStatusBadge(status: booking.status),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _BookingProgress(booking: booking),
+        ],
+      ),
+    );
+  }
+}
+
+enum _ProgressState { completed, current, failed, upcoming }
+
+class _BookingProgress extends StatelessWidget {
+  const _BookingProgress({required this.booking});
+
+  final CustomerBookingHistoryItem booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = switch (booking.status) {
+      CustomerBookingStatus.pending => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('รอช่างตอบกลับ', _ProgressState.current),
+        ('ยืนยันนัดหมาย', _ProgressState.upcoming),
+      ],
+      CustomerBookingStatus.accepted => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ช่างตอบรับแล้ว', _ProgressState.completed),
+        ('ยืนยันนัดหมาย', _ProgressState.completed),
+      ],
+      CustomerBookingStatus.inProgress => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ยืนยันนัดหมาย', _ProgressState.completed),
+        ('กำลังดำเนินงาน', _ProgressState.current),
+      ],
+      CustomerBookingStatus.completed => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ยืนยันนัดหมาย', _ProgressState.completed),
+        ('เสร็จสิ้น', _ProgressState.completed),
+      ],
+      CustomerBookingStatus.rejected => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ช่างปฏิเสธงาน', _ProgressState.failed),
+        ('ไม่มีการนัดหมาย', _ProgressState.upcoming),
+      ],
+      CustomerBookingStatus.cancelled => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ยกเลิกแล้ว', _ProgressState.failed),
+        ('ไม่มีการนัดหมาย', _ProgressState.upcoming),
+      ],
+    };
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (var index = 0; index < steps.length; index++) ...[
+              _ProgressMarker(state: steps[index].$2),
+              if (index < steps.length - 1)
+                Expanded(
+                  child: Container(
+                    height: 2,
+                    color: steps[index].$2 == _ProgressState.completed
+                        ? AppColors.brand
+                        : AppColors.borderStrong,
+                  ),
+                ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 7),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final step in steps)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    step.$1,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.labelSmall.copyWith(
+                      color: step.$2 == _ProgressState.current
+                          ? AppColors.customerNavy
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ProgressMarker extends StatelessWidget {
+  const _ProgressMarker({required this.state});
+
+  final _ProgressState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (state) {
+      _ProgressState.completed => AppColors.brand,
+      _ProgressState.current => AppColors.warning,
+      _ProgressState.failed => AppColors.error,
+      _ProgressState.upcoming => AppColors.borderStrong,
+    };
+    final filled = state == _ProgressState.completed;
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: filled ? color : AppColors.surface,
+        border: Border.all(color: color, width: 2.5),
+      ),
+      child: state == _ProgressState.completed
+          ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+          : state == _ProgressState.failed
+          ? Icon(Icons.close_rounded, size: 17, color: color)
+          : null,
+    );
+  }
+}
+
+class _TechnicianCard extends StatelessWidget {
+  const _TechnicianCard({required this.booking});
+
+  final CustomerBookingHistoryItem booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = booking.technicianName?.trim();
+    final hasName = name != null && name.isNotEmpty;
+    return _SurfaceCard(
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 30,
+            backgroundColor: AppColors.brandSoft,
+            child: hasName
+                ? Text(
+                    String.fromCharCode(name.runes.first).toUpperCase(),
+                    style: AppTextStyles.headingMedium.copyWith(
+                      color: AppColors.brand,
+                    ),
+                  )
+                : const Icon(
+                    Icons.person_outline_rounded,
+                    color: AppColors.brand,
+                    size: 31,
+                  ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasName ? name : 'ยังไม่มีข้อมูลช่าง',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.headingSmall.copyWith(
+                    color: AppColors.customerNavy,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  booking.serviceCategoryName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProblemCard extends StatelessWidget {
+  const _ProblemCard({required this.description});
+
+  final String description;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.textSecondary,
+        _SectionHeading(
+          icon: Icons.assignment_outlined,
+          title: 'รายละเอียดปัญหา',
+        ),
+        const SizedBox(height: 8),
+        SelectableText(
+          description,
+          style: AppTextStyles.bodyMedium.copyWith(
+            color: AppColors.customerNavy,
+            height: 1.45,
           ),
         ),
-        const SizedBox(height: 4),
-        SelectableText(value, style: AppTextStyles.bodyLarge),
+      ],
+    ),
+  );
+}
+
+class _AppointmentCard extends StatelessWidget {
+  const _AppointmentCard({required this.booking});
+
+  final CustomerBookingHistoryItem booking;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    child: _InfoLine(
+      icon: Icons.calendar_month_outlined,
+      title: 'วันและเวลาที่นัดหมาย',
+      value: formatCustomerBookingDateTime(booking.scheduledAt),
+    ),
+  );
+}
+
+class _InformationCard extends StatelessWidget {
+  const _InformationCard({
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    color: AppColors.brandSoft,
+    child: _InfoLine(icon: icon, title: title, value: message),
+  );
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({
+    required this.icon,
+    required this.title,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 25, color: AppColors.brand),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTextStyles.label.copyWith(
+                color: AppColors.customerNavy,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: AppColors.brandSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: AppColors.brand, size: 23),
+      ),
+      const SizedBox(width: 11),
+      Expanded(
+        child: Text(
+          title,
+          style: AppTextStyles.headingSmall.copyWith(
+            color: AppColors.customerNavy,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _SurfaceCard extends StatelessWidget {
+  const _SurfaceCard({required this.child, this.color = AppColors.surface});
+
+  final Widget child;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.border),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.customerNavy.withValues(alpha: 0.045),
+          blurRadius: 12,
+          offset: const Offset(0, 3),
+        ),
+      ],
+    ),
+    child: child,
+  );
+}
+
+class _CancelBookingBar extends StatelessWidget {
+  const _CancelBookingBar({required this.submitting, required this.onPressed});
+
+  final bool submitting;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: OutlinedButton.icon(
+            key: const ValueKey('cancelCustomerBooking'),
+            onPressed: onPressed,
+            icon: submitting
+                ? const SizedBox.square(
+                    dimension: 19,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.error,
+                    ),
+                  )
+                : const Icon(Icons.delete_outline_rounded),
+            label: Text(submitting ? 'กำลังยกเลิก…' : 'ยกเลิกการจอง'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.error,
+              side: const BorderSide(color: AppColors.error, width: 1.3),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _FixMatchBranding extends StatelessWidget {
+  const _FixMatchBranding();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 12),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: AppColors.brand,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: const Icon(
+            Icons.handyman_rounded,
+            color: AppColors.surface,
+            size: 19,
+          ),
+        ),
+        if (MediaQuery.sizeOf(context).width >= 380) ...[
+          const SizedBox(width: 6),
+          Text(
+            'FixMatch',
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: AppColors.customerNavy,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ],
     ),
   );
@@ -351,13 +853,17 @@ class _DetailMessage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          const Icon(
             Icons.event_busy_outlined,
             size: 48,
             color: AppColors.customerNavy,
           ),
           const SizedBox(height: 14),
-          Text(title, style: AppTextStyles.headingSmall),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.headingSmall,
+          ),
           const SizedBox(height: 8),
           Text(
             message,
@@ -372,3 +878,6 @@ class _DetailMessage extends StatelessWidget {
     ),
   );
 }
+
+String _shortBookingId(String id) =>
+    id.substring(0, id.length < 8 ? id.length : 8).toUpperCase();
