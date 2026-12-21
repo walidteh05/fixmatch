@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>ใช้กล้องเพื่อถ่ายภาพประกอบปัญหาที่ต้องการจองบริการ</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>เลือกรูปภาพประกอบปัญหาจากคลังรูปภาพของคุณ</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

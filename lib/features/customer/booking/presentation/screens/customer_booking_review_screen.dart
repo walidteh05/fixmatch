@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
@@ -14,6 +17,7 @@ class CustomerBookingReviewArguments {
     required this.address,
     required this.scheduledAt,
     required this.problemDescription,
+    this.problemImages = const [],
     required this.onConfirm,
   });
 
@@ -22,6 +26,7 @@ class CustomerBookingReviewArguments {
   final CustomerAddress address;
   final DateTime scheduledAt;
   final String problemDescription;
+  final List<XFile> problemImages;
   final Future<String?> Function() onConfirm;
 }
 
@@ -123,6 +128,10 @@ class _CustomerBookingReviewScreenState
                         style: _valueStyle,
                       ),
                     ),
+                    if (review.problemImages.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _ReviewImageSection(images: review.problemImages),
+                    ],
                     const SizedBox(height: 12),
                     _ReviewCard(
                       icon: Icons.location_on_outlined,
@@ -344,6 +353,99 @@ class _SummaryBanner extends StatelessWidget {
           Icons.assignment_turned_in_rounded,
           size: 58,
           color: Color(0xFF347FCE),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ReviewImageSection extends StatelessWidget {
+  const _ReviewImageSection({required this.images});
+
+  final List<XFile> images;
+
+  @override
+  Widget build(BuildContext context) => _ReviewCard(
+    icon: Icons.image_outlined,
+    title: 'รูปภาพประกอบ (${images.length} รูป)',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 92,
+          child: ListView.separated(
+            key: const ValueKey('bookingReviewImageList'),
+            scrollDirection: Axis.horizontal,
+            itemCount: images.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, index) => InkWell(
+              key: ValueKey('bookingReviewImage-$index'),
+              onTap: () => showDialog<void>(
+                context: context,
+                barrierColor: Colors.black87,
+                builder: (context) => Dialog(
+                  backgroundColor: Colors.transparent,
+                  insetPadding: const EdgeInsets.all(16),
+                  child: Stack(
+                    alignment: Alignment.topRight,
+                    children: [
+                      InteractiveViewer(
+                        child: Image.file(
+                          File(images[index].path),
+                          key: ValueKey('bookingReviewImagePreview-$index'),
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white,
+                              size: 48,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton.filledTonal(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                        tooltip: 'ปิดรูปภาพ',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              borderRadius: BorderRadius.circular(12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  File(images[index].path),
+                  width: 92,
+                  height: 92,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 92,
+                    height: 92,
+                    color: AppColors.brandSoft,
+                    alignment: Alignment.center,
+                    child: const Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        // TODO(Step 4.2): remove this notice after image Storage upload is live.
+        Container(
+          key: const ValueKey('bookingImageTemporaryNotice'),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.brandSoft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Text(
+            'เวอร์ชันทดสอบนี้แสดงตัวอย่างรูปภาพเท่านั้น\nรูปภาพยังไม่ถูกส่งให้ช่าง',
+            style: _secondaryStyle,
+          ),
         ),
       ],
     ),

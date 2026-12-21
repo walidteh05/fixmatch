@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../../app/router/app_routes.dart';
@@ -13,17 +17,20 @@ import '../../application/customer_booking_providers.dart';
 import '../../domain/booking_models.dart';
 import '../widgets/booking_progress_stepper.dart';
 import '../widgets/booking_section_card.dart';
+import '../widgets/customer_booking_image_picker.dart';
 import 'customer_booking_review_screen.dart';
 
 class CustomerBookingScreen extends ConsumerStatefulWidget {
   const CustomerBookingScreen({
     required this.technicianProfileId,
     required this.technicianName,
+    this.imagePicker,
     super.key,
   });
 
   final String technicianProfileId;
   final String technicianName;
+  final CustomerBookingImagePicker? imagePicker;
 
   @override
   ConsumerState<CustomerBookingScreen> createState() =>
@@ -38,7 +45,13 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
   TimeOfDay? _selectedTime;
   bool _showValidation = false;
   bool _submitting = false;
+  bool _choosingImages = false;
+  bool _imagePickerFlowOpen = false;
+  final List<XFile> _problemImages = [];
   String? _submitError;
+
+  CustomerBookingImagePicker get _imagePicker =>
+      widget.imagePicker ?? DeviceCustomerBookingImagePicker();
 
   DateTime? get _scheduledAt {
     final date = _selectedDate;
@@ -137,9 +150,130 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
         address: _selectedAddress!,
         scheduledAt: _scheduledAt!,
         problemDescription: _problemController.text.trim(),
+        problemImages: List.unmodifiable(_problemImages),
         onConfirm: _submitBooking,
       ),
     );
+  }
+
+  Future<void> _addProblemImages() async {
+    if (_imagePickerFlowOpen || _problemImages.length >= 5) return;
+    _imagePickerFlowOpen = true;
+    try {
+      final source = await showModalBottomSheet<_BookingImageSource>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('เพิ่มรูปภาพ', style: AppTextStyles.headingSmall),
+                const SizedBox(height: 12),
+                ListTile(
+                  key: const ValueKey('takeBookingPhotoButton'),
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('ถ่ายภาพ'),
+                  onTap: () =>
+                      Navigator.pop(context, _BookingImageSource.camera),
+                ),
+                ListTile(
+                  key: const ValueKey('pickBookingGalleryButton'),
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('เลือกจากคลัง'),
+                  onTap: () =>
+                      Navigator.pop(context, _BookingImageSource.gallery),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || source == null) return;
+
+      setState(() => _choosingImages = true);
+      final picked = source == _BookingImageSource.camera
+          ? await _pickCameraImage()
+          : await _pickGalleryImages();
+      if (!mounted || picked.isEmpty) return;
+
+      final available = 5 - _problemImages.length;
+      setState(() => _problemImages.addAll(picked.take(available)));
+      if (picked.length > available && mounted) {
+        _showImageMessage(
+          'แนบรูปได้สูงสุด 5 รูป ระบบเพิ่มรูปให้ $available รูป',
+        );
+      }
+    } on PlatformException {
+      if (mounted) {
+        _showImageMessage(
+          'ไม่สามารถเปิดกล้องหรือคลังรูปภาพได้ กรุณาตรวจสอบสิทธิ์การใช้งาน',
+        );
+      }
+    } catch (_) {
+      if (mounted) _showImageMessage('เพิ่มรูปภาพไม่สำเร็จ กรุณาลองอีกครั้ง');
+    } finally {
+      _imagePickerFlowOpen = false;
+      if (mounted && _choosingImages) {
+        setState(() => _choosingImages = false);
+      }
+    }
+  }
+
+  Future<List<XFile>> _pickCameraImage() async {
+    final image = await _imagePicker.takePhoto();
+    return image == null ? const [] : [image];
+  }
+
+  Future<List<XFile>> _pickGalleryImages() => _imagePicker.pickFromGallery();
+
+  void _showImageMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _previewProblemImage(XFile image, int index) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (context) => Dialog(
+        key: ValueKey('bookingImagePreview-$index'),
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          alignment: Alignment.topRight,
+          children: [
+            InteractiveViewer(
+              child: Image.file(
+                File(image.path),
+                key: ValueKey('bookingImagePreviewImage-$index'),
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: Colors.white,
+                    size: 48,
+                  ),
+                ),
+              ),
+            ),
+            IconButton.filledTonal(
+              key: const ValueKey('closeBookingImagePreviewButton'),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+              tooltip: 'ปิดรูปภาพ',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _removeProblemImage(int index) {
+    setState(() => _problemImages.removeAt(index));
   }
 
   Future<String?> _submitBooking() async {
@@ -345,7 +479,13 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
                             onChanged: (_) => setState(() {}),
                           ),
                           const SizedBox(height: 10),
-                          const _AttachmentUnavailableNotice(),
+                          _ProblemImageAttachments(
+                            images: _problemImages,
+                            isPicking: _choosingImages,
+                            onAdd: _addProblemImages,
+                            onRemove: _removeProblemImage,
+                            onPreview: _previewProblemImage,
+                          ),
                         ],
                       ),
                     ),
@@ -567,15 +707,17 @@ class _BookingAppBar extends StatelessWidget implements PreferredSizeWidget {
                   color: AppColors.surface,
                 ),
               ),
-              const SizedBox(width: 7),
-              Text(
-                'FixMatch',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.customerNavy,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+              if (MediaQuery.sizeOf(context).width >= 360) ...[
+                const SizedBox(width: 7),
+                Text(
+                  'FixMatch',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.customerNavy,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -694,45 +836,177 @@ class _CategorySelectionCard extends StatelessWidget {
   }
 }
 
-class _AttachmentUnavailableNotice extends StatelessWidget {
-  const _AttachmentUnavailableNotice();
+enum _BookingImageSource { camera, gallery }
+
+class _ProblemImageAttachments extends StatelessWidget {
+  const _ProblemImageAttachments({
+    required this.images,
+    required this.isPicking,
+    required this.onAdd,
+    required this.onRemove,
+    required this.onPreview,
+  });
+
+  final List<XFile> images;
+  final bool isPicking;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onRemove;
+  final void Function(XFile image, int index) onPreview;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-    decoration: BoxDecoration(
-      color: AppColors.brandSoft,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: AppColors.border),
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            shape: BoxShape.circle,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          const Icon(Icons.image_outlined, color: AppColors.brand, size: 21),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'รูปภาพประกอบ (${images.length}/5)',
+              key: const ValueKey('bookingImageCount'),
+              style: AppTextStyles.label.copyWith(
+                color: AppColors.customerNavy,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
-          child: const Icon(
-            Icons.info_outline_rounded,
-            color: AppColors.brand,
-            size: 22,
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'แนบรูปภาพเพื่อช่วยให้ช่างประเมินปัญหา\nและราคาได้แม่นยำขึ้น',
+        style: AppTextStyles.bodySmall.copyWith(
+          color: AppColors.textSecondary,
+          height: 1.35,
+        ),
+      ),
+      const SizedBox(height: 12),
+      SizedBox(
+        height: 88,
+        child: ListView.separated(
+          key: const ValueKey('bookingImageThumbnailList'),
+          scrollDirection: Axis.horizontal,
+          itemCount: images.length + (images.length < 5 ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (context, index) {
+            if (index == images.length) {
+              return _AddProblemImageButton(
+                isPicking: isPicking,
+                onPressed: isPicking ? null : onAdd,
+              );
+            }
+            final image = images[index];
+            return _ProblemImageThumbnail(
+              image: image,
+              index: index,
+              onTap: () => onPreview(image, index),
+              onRemove: () => onRemove(index),
+            );
+          },
+        ),
+      ),
+      if (images.length == 5)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'แนบรูปครบ 5 รูปแล้ว ลบรูปก่อนหากต้องการเปลี่ยน',
+            style: AppTextStyles.label.copyWith(color: AppColors.textSecondary),
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            'ระบบจองปัจจุบันยังไม่รองรับการแนบรูปภาพ',
-            style: AppTextStyles.label.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.4,
+    ],
+  );
+}
+
+class _AddProblemImageButton extends StatelessWidget {
+  const _AddProblemImageButton({required this.isPicking, this.onPressed});
+
+  final bool isPicking;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    key: const ValueKey('addBookingImageButton'),
+    onPressed: onPressed,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: AppColors.brand,
+      backgroundColor: AppColors.brandSoft,
+      side: const BorderSide(color: AppColors.borderStrong),
+      padding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    child: SizedBox(
+      width: 88,
+      height: 88,
+      child: Center(
+        child: isPicking
+            ? const SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.add_photo_alternate_outlined, size: 30),
+      ),
+    ),
+  );
+}
+
+class _ProblemImageThumbnail extends StatelessWidget {
+  const _ProblemImageThumbnail({
+    required this.image,
+    required this.index,
+    required this.onTap,
+    required this.onRemove,
+  });
+
+  final XFile image;
+  final int index;
+  final VoidCallback onTap;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      InkWell(
+        key: ValueKey('bookingImageThumbnail-$index'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Image.file(
+            File(image.path),
+            width: 88,
+            height: 88,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Container(
+              width: 88,
+              height: 88,
+              color: AppColors.brandSoft,
+              alignment: Alignment.center,
+              child: const Icon(Icons.broken_image_outlined),
             ),
           ),
         ),
-      ],
-    ),
+      ),
+      Positioned(
+        top: 3,
+        right: 3,
+        child: IconButton.filled(
+          key: ValueKey('removeBookingImageButton-$index'),
+          onPressed: onRemove,
+          tooltip: 'ลบรูปภาพ',
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: AppColors.customerNavy,
+            minimumSize: const Size(28, 28),
+            fixedSize: const Size(28, 28),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          ),
+          icon: const Icon(Icons.close_rounded, size: 18),
+        ),
+      ),
+    ],
   );
 }
 

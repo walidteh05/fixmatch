@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:fixmatch/app/router/app_routes.dart';
@@ -16,6 +17,7 @@ import 'package:fixmatch/features/customer/booking/presentation/screens/booking_
 import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_review_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/widgets/booking_progress_stepper.dart';
+import 'package:fixmatch/features/customer/booking/presentation/widgets/customer_booking_image_picker.dart';
 import 'package:fixmatch/features/customer/data/customer_address_repository.dart';
 
 const _customerId = '11111111-1111-4111-8111-111111111111';
@@ -132,10 +134,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('reviewBookingButton')), findsOneWidget);
-      expect(
-        find.text('ระบบจองปัจจุบันยังไม่รองรับการแนบรูปภาพ'),
-        findsOneWidget,
-      );
+      expect(find.text('รูปภาพประกอบ (0/5)'), findsOneWidget);
       if (width == 390) {
         await tester.tap(
           find.byKey(const ValueKey('bookingCategory-$_categoryId')),
@@ -161,6 +160,101 @@ void main() {
     }
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('image attachment is capped at five and can be removed', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final images = _testImages(6);
+    final picker = _FakeCustomerBookingImagePicker(images);
+    final router = _router(imagePicker: picker);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(_FakeBookingRepository(), router));
+    await tester.pumpAndSettle();
+    await _scrollToBookingAttachment(tester);
+
+    expect(find.text('รูปภาพประกอบ (0/5)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('addBookingImageButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pickBookingGalleryButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('รูปภาพประกอบ (5/5)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('addBookingImageButton')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('bookingImageThumbnail-0')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('แนบรูปได้สูงสุด 5 รูป'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bookingImageThumbnail-0')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bookingImagePreview-0')), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('closeBookingImagePreviewButton')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('removeBookingImageButton-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('รูปภาพประกอบ (4/5)'), findsOneWidget);
+    await _scrollToAddImageButton(tester);
+    expect(find.byKey(const ValueKey('addBookingImageButton')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('addBookingImageButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pickBookingGalleryButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('รูปภาพประกอบ (5/5)'), findsOneWidget);
+  });
+
+  testWidgets('canceling the native picker preserves attachment state', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final router = _router(imagePicker: _FakeCustomerBookingImagePicker([]));
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(_FakeBookingRepository(), router));
+    await tester.pumpAndSettle();
+    await _scrollToBookingAttachment(tester);
+
+    await tester.tap(find.byKey(const ValueKey('addBookingImageButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pickBookingGalleryButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('รูปภาพประกอบ (0/5)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selected images appear in review and remain after back', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final images = _testImages(1);
+    final router = _router(
+      imagePicker: _FakeCustomerBookingImagePicker(images),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(_app(_FakeBookingRepository(), router));
+    await tester.pumpAndSettle();
+    await _scrollToBookingAttachment(tester);
+    await tester.tap(find.byKey(const ValueKey('addBookingImageButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pickBookingGalleryButton')));
+    await tester.pumpAndSettle();
+
+    await _fillAndOpenReview(tester);
+    expect(find.text('รูปภาพประกอบ (1 รูป)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bookingImageTemporaryNotice')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('รูปภาพยังไม่ถูกส่งให้ช่าง'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reviewBookingBackButton')));
+    await tester.pumpAndSettle();
+    await _scrollToBookingAttachment(tester);
+    expect(find.text('รูปภาพประกอบ (1/5)'), findsOneWidget);
   });
 
   testWidgets('reviews and submits once, then shows booking confirmation', (
@@ -333,6 +427,10 @@ void main() {
 }
 
 Future<void> _fillAndOpenReview(WidgetTester tester) async {
+  await tester.ensureVisible(
+    find.byKey(const ValueKey('bookingCategory-$_categoryId')),
+  );
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('bookingCategory-$_categoryId')));
   await tester.scrollUntilVisible(
     find.byKey(const ValueKey('bookingProblemField')),
@@ -376,6 +474,21 @@ Future<void> _fillAndOpenReview(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _scrollToBookingAttachment(WidgetTester tester) async {
+  await tester.ensureVisible(
+    find.byKey(const ValueKey('addBookingImageButton')),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollToAddImageButton(WidgetTester tester) async {
+  final horizontalList = tester.state<ScrollableState>(
+    find.byType(Scrollable).last,
+  );
+  horizontalList.position.jumpTo(horizontalList.position.maxScrollExtent);
+  await tester.pumpAndSettle();
+}
+
 void _useStandardViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -400,14 +513,15 @@ Widget _app(_FakeBookingRepository repository, GoRouter router) =>
       child: MaterialApp.router(routerConfig: router),
     );
 
-GoRouter _router() => GoRouter(
+GoRouter _router({CustomerBookingImagePicker? imagePicker}) => GoRouter(
   initialLocation: '/',
   routes: [
     GoRoute(
       path: '/',
-      builder: (context, state) => const CustomerBookingScreen(
+      builder: (context, state) => CustomerBookingScreen(
         technicianProfileId: _technicianId,
         technicianName: 'Test Technician',
+        imagePicker: imagePicker,
       ),
     ),
     GoRoute(
@@ -426,6 +540,29 @@ GoRouter _router() => GoRouter(
     ),
   ],
 );
+
+List<XFile> _testImages(int count) =>
+    List.generate(count, (index) => XFile('C:\\test-images\\image-$index.png'));
+
+class _FakeCustomerBookingImagePicker implements CustomerBookingImagePicker {
+  _FakeCustomerBookingImagePicker(this.images);
+
+  final List<XFile> images;
+  int cameraCalls = 0;
+  int galleryCalls = 0;
+
+  @override
+  Future<XFile?> takePhoto() async {
+    cameraCalls++;
+    return images.isEmpty ? null : images.first;
+  }
+
+  @override
+  Future<List<XFile>> pickFromGallery() async {
+    galleryCalls++;
+    return images;
+  }
+}
 
 class _FakeBookingRepository implements CustomerBookingRepository {
   int createCalls = 0;
