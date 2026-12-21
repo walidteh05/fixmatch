@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -268,10 +269,158 @@ void main() {
     expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
     expect(
       find.text(
-        'Booking changed or can no longer be cancelled. Latest status loaded.',
+        'Booking status changed to In progress; it can no longer be cancelled.',
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('reports RPC error without claiming cancellation success', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..cancelError = const PostgrestException(
+            message: 'permission denied by booking transition',
+            code: 'P0001',
+          )
+          ..cancelErrorStatus = null;
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+
+    expect(repository.cancelCalls, 1);
+    expect(
+      find.text(
+        'The booking service rejected the cancellation request. Please try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Booking cancelled.'), findsNothing);
+    expect(find.text('Pending'), findsOneWidget);
+  });
+
+  testWidgets('reports timeout separately from an RPC rejection', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..cancelError = TimeoutException('request timed out')
+          ..cancelErrorStatus = null;
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+
+    expect(
+      find.text(
+        'The cancellation request timed out. Check your connection and try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Booking cancelled.'), findsNothing);
+  });
+
+  testWidgets('reports network errors separately from RPC errors', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..cancelError = const SocketException('network unavailable')
+          ..cancelErrorStatus = null;
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+
+    expect(
+      find.text(
+        'Could not connect to the booking service. Check your connection and try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Booking cancelled.'), findsNothing);
+  });
+
+  testWidgets('reports already cancelled when refreshed status is cancelled', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..cancelError = const PostgrestException(
+            message: 'This status transition is not permitted',
+            code: '42501',
+          )
+          ..cancelErrorStatus = CustomerBookingStatus.cancelled;
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+
+    expect(find.text('Cancelled'), findsOneWidget);
+    expect(find.text('This booking was already cancelled.'), findsOneWidget);
+    expect(find.text('Booking cancelled.'), findsNothing);
+  });
+
+  testWidgets('RPC success remains success when both refreshes fail', (
+    tester,
+  ) async {
+    final repository =
+        _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ])
+          ..failDetailAfterCancel = true
+          ..failHistoryAfterCancel = true;
+    await tester.pumpWidget(_customerDetailApp(repository));
+    await tester.pumpAndSettle();
+
+    await _confirmCancellation(tester);
+
+    expect(repository.cancelCalls, 1);
+    expect(
+      find.text(
+        'Cancellation confirmed. Could not refresh the latest booking status.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Could not cancel this booking.'), findsNothing);
+  });
+
+  testWidgets('customer without an available owned booking cannot cancel', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.pending),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(null),
+          customerBookingHistoryRepositoryProvider.overrideWithValue(
+            repository,
+          ),
+          customerBookingDetailProvider(_pendingId)
+              .overrideWith((ref) async => null),
+        ],
+        child: const MaterialApp(
+          home: CustomerBookingDetailScreen(bookingId: _pendingId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking unavailable'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
+    expect(repository.cancelCalls, 0);
   });
 
   testWidgets('customer cannot cancel a booking after work has started', (
@@ -354,15 +503,21 @@ class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
   int historyCalls = 0;
   int cancelCalls = 0;
   bool failFirstHistoryRequest = false;
+  bool failDetailAfterCancel = false;
+  bool failHistoryAfterCancel = false;
   Completer<void>? historyRequestGate;
   Completer<void>? cancelRequestGate;
   Object? cancelError;
   CustomerBookingHistoryItem? latestBooking;
+  CustomerBookingStatus? cancelErrorStatus = CustomerBookingStatus.inProgress;
   int detailCalls = 0;
 
   @override
   Future<List<CustomerBookingHistoryItem>> loadHistory() async {
     historyCalls++;
+    if (cancelCalls > 0 && failHistoryAfterCancel) {
+      throw StateError('history refresh unavailable');
+    }
     if (historyCalls == 1 && historyRequestGate != null) {
       await historyRequestGate!.future;
     }
@@ -383,6 +538,9 @@ class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
     required String bookingId,
   }) async {
     detailCalls++;
+    if (cancelCalls > 0 && failDetailAfterCancel) {
+      throw StateError('detail refresh unavailable');
+    }
     if (latestBooking?.bookingId == bookingId) return latestBooking;
     for (final booking in bookings) {
       if (booking.bookingId == bookingId) return booking;
@@ -395,7 +553,9 @@ class _FakeHistoryRepository implements CustomerBookingHistoryRepository {
     cancelCalls++;
     if (cancelRequestGate != null) await cancelRequestGate!.future;
     if (cancelError != null) {
-      latestBooking = _booking(bookingId, CustomerBookingStatus.inProgress);
+      latestBooking = cancelErrorStatus == null
+          ? bookings.where((item) => item.bookingId == bookingId).firstOrNull
+          : _booking(bookingId, cancelErrorStatus!);
       throw cancelError!;
     }
     latestBooking = _booking(bookingId, CustomerBookingStatus.cancelled);

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -85,39 +88,138 @@ class _CustomerBookingDetailScreenState
     if (confirmed != true || !mounted || _submitting) return;
 
     setState(() => _submitting = true);
-    final detailProvider = customerBookingDetailProvider(widget.bookingId);
     try {
-      await ref
-          .read(customerBookingHistoryRepositoryProvider)
-          .cancelBooking(bookingId: widget.bookingId);
-      await _refresh(detailProvider);
-      if (mounted) _showMessage('Booking cancelled.');
-    } catch (error) {
-      await _refresh(detailProvider);
-      if (mounted) {
+      final detailProvider = customerBookingDetailProvider(widget.bookingId);
+      try {
+        await ref
+            .read(customerBookingHistoryRepositoryProvider)
+            .cancelBooking(bookingId: widget.bookingId);
+      } catch (error, stackTrace) {
+        _logCancellationError('RPC', error, stackTrace);
+        final refresh = await _refresh(detailProvider);
+        if (mounted) {
+          _showMessage(_rpcFailureMessage(error, refresh.booking));
+        }
+        return;
+      }
+
+      final refresh = await _refresh(detailProvider);
+      if (!mounted) return;
+      if (refresh.booking?.status == CustomerBookingStatus.cancelled) {
+        _showMessage('Booking cancelled.');
+      } else if (refresh.booking == null &&
+          (refresh.detailError != null || refresh.historyError != null)) {
         _showMessage(
-          error is PostgrestException && error.code == '42501'
-              ? 'Booking changed or can no longer be cancelled. Latest status loaded.'
-              : 'Could not cancel this booking. Latest status loaded.',
+          'Cancellation confirmed. Could not refresh the latest booking status.',
         );
+      } else {
+        _showMessage('Cancellation confirmed.');
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  Future<void> _refresh(
+  Future<_CancellationRefresh> _refresh(
     FutureProvider<CustomerBookingHistoryItem?> detailProvider,
   ) async {
+    CustomerBookingHistoryItem? detailBooking;
+    CustomerBookingHistoryItem? historyBooking;
+    Object? detailError;
+    Object? historyError;
     try {
-      await Future.wait([
-        ref.refresh(detailProvider.future),
-        if (ref.read(currentUserProvider) case final user?)
-          ref.refresh(customerBookingHistoryProvider(user.id).future),
-      ]);
-    } catch (_) {
-      // Providers expose refreshed data or their latest error state.
+      detailBooking = await ref.refresh(detailProvider.future);
+    } catch (error, stackTrace) {
+      detailError = error;
+      _logCancellationError('booking detail refresh', error, stackTrace);
     }
+
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
+      try {
+        final history = await ref.refresh(
+          customerBookingHistoryProvider(user.id).future,
+        );
+        for (final item in history) {
+          if (item.bookingId == widget.bookingId) {
+            historyBooking = item;
+            break;
+          }
+        }
+      } catch (error, stackTrace) {
+        historyError = error;
+        _logCancellationError('booking history refresh', error, stackTrace);
+      }
+    }
+
+    return _CancellationRefresh(
+      booking: detailBooking ?? historyBooking,
+      detailError: detailError,
+      historyError: historyError,
+    );
+  }
+
+  String _rpcFailureMessage(
+    Object error,
+    CustomerBookingHistoryItem? latestBooking,
+  ) {
+    final refreshFailed = latestBooking == null;
+    if (latestBooking?.status == CustomerBookingStatus.cancelled) {
+      return 'This booking was already cancelled.';
+    }
+    if (error is PostgrestException && error.code == '42501') {
+      if (latestBooking == null) {
+        return refreshFailed
+            ? 'Cancellation was rejected. You may not have permission, or the booking is unavailable; the latest status could not be loaded.'
+            : 'You do not have permission to cancel this booking, or it is unavailable.';
+      }
+      if (!latestBooking.status.canCustomerCancel) {
+        return 'Booking status changed to ${latestBooking.status.label}; it can no longer be cancelled.';
+      }
+      return 'You do not have permission to cancel this booking.';
+    }
+    if (error is FormatException) {
+      return 'The cancellation response could not be verified. Check the latest status and try again.';
+    }
+    if (error is TimeoutException) {
+      return 'The cancellation request timed out. Check your connection and try again.';
+    }
+    if (error is SocketException) {
+      return refreshFailed
+          ? 'Could not connect to the booking service or load the latest status. Check your connection and try again.'
+          : 'Could not connect to the booking service. Check your connection and try again.';
+    }
+    if (error is PostgrestException) {
+      return refreshFailed
+          ? 'The booking service rejected the cancellation request, and the latest status could not be loaded.'
+          : 'The booking service rejected the cancellation request. Please try again.';
+    }
+    return refreshFailed
+        ? 'Cancellation failed and the latest status could not be loaded. Please try again.'
+        : 'Cancellation failed. Please try again.';
+  }
+
+  void _logCancellationError(
+    String stage,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    if (error is PostgrestException) {
+      debugPrint(
+        '[CustomerBookingCancellation] $stage failed: '
+        'code=${error.code}, message=${error.message}',
+      );
+    } else if (error is FormatException) {
+      debugPrint(
+        '[CustomerBookingCancellation] $stage response parse failed: '
+        '${error.message}',
+      );
+    } else {
+      debugPrint(
+        '[CustomerBookingCancellation] $stage failed: ${error.runtimeType}',
+      );
+    }
+    debugPrintStack(stackTrace: stackTrace);
   }
 
   void _showMessage(String message) {
@@ -125,6 +227,18 @@ class _CustomerBookingDetailScreenState
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
+}
+
+class _CancellationRefresh {
+  const _CancellationRefresh({
+    required this.booking,
+    required this.detailError,
+    required this.historyError,
+  });
+
+  final CustomerBookingHistoryItem? booking;
+  final Object? detailError;
+  final Object? historyError;
 }
 
 class _BookingDetails extends StatelessWidget {
