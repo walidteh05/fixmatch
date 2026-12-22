@@ -145,7 +145,9 @@ void main() {
       expect(find.text('Jobs'), findsOneWidget);
       await tester.tap(find.text('Jobs'));
       await tester.pumpAndSettle();
-      expect(find.text('My Jobs'), findsOneWidget);
+      expect(find.text('งานของฉัน'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('technicianJobsTab-1')));
+      await tester.pumpAndSettle();
       expect(find.text('Air conditioning'), findsOneWidget);
       expect(find.text('หน้าโปรไฟล์'), findsNothing);
 

@@ -5,12 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:fixmatch/app/theme/app_colors.dart';
+import 'package:fixmatch/app/theme/app_theme.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
 import 'package:fixmatch/features/technician/domain/technician_job.dart';
 import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_job_detail_screen.dart';
 import 'package:fixmatch/features/technician/technician_providers.dart';
+import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
+import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
 
 const _technicianId = '11111111-1111-4111-8111-111111111111';
 const _bookingId = '22222222-2222-4222-8222-222222222222';
@@ -28,6 +32,7 @@ void main() {
   testWidgets('shows loading, retries error, and displays not-found state', (
     tester,
   ) async {
+    _setTallViewport(tester);
     final pending = Completer<TechnicianJobDetail?>();
     final loadingRepository = _FakeRepository()..detailCompleter = pending;
     await tester.pumpWidget(_detailApp(loadingRepository));
@@ -40,7 +45,7 @@ void main() {
     final errorRepository = _FakeRepository()..failFirstDetail = true;
     await tester.pumpWidget(_detailApp(errorRepository));
     await tester.pumpAndSettle();
-    expect(find.text('Could not load booking details'), findsOneWidget);
+    expect(find.text('โหลดรายละเอียดการจองไม่สำเร็จ'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('retryTechnicianJobDetail')));
     await tester.pumpAndSettle();
     expect(find.text('Leaking sink'), findsOneWidget);
@@ -53,7 +58,10 @@ void main() {
       );
     await tester.pumpWidget(_detailApp(unavailableRepository));
     await tester.pumpAndSettle();
-    expect(find.text('This booking is unavailable.'), findsOneWidget);
+    expect(
+      find.text('ไม่พบรายการนี้ หรือคุณไม่มีสิทธิ์ดูรายละเอียด'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('retryTechnicianJobDetail')),
       findsNothing,
@@ -66,8 +74,11 @@ void main() {
       );
     await tester.pumpWidget(_detailApp(backendFailureRepository));
     await tester.pumpAndSettle();
-    expect(find.text('Could not load booking details'), findsOneWidget);
-    expect(find.text('This booking is unavailable.'), findsNothing);
+    expect(find.text('โหลดรายละเอียดการจองไม่สำเร็จ'), findsOneWidget);
+    expect(
+      find.text('ไม่พบรายการนี้ หรือคุณไม่มีสิทธิ์ดูรายละเอียด'),
+      findsNothing,
+    );
     expect(
       find.byKey(const ValueKey('retryTechnicianJobDetail')),
       findsOneWidget,
@@ -75,36 +86,68 @@ void main() {
 
     await tester.pumpWidget(_detailApp(_FakeRepository()..detail = null));
     await tester.pumpAndSettle();
-    expect(find.text('This booking is unavailable.'), findsOneWidget);
+    expect(
+      find.text('ไม่พบรายการนี้ หรือคุณไม่มีสิทธิ์ดูรายละเอียด'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('only pending bookings expose Accept and Reject', (tester) async {
+  testWidgets('pending shows disabled accept and active reject actions', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
     await tester.pumpWidget(_detailApp(_FakeRepository()));
     await tester.pumpAndSettle();
+    expect(find.text('รายละเอียดคำขอ'), findsOneWidget);
+    expect(find.text('รายละเอียดปัญหา'), findsOneWidget);
+    expect(find.text('Leaking sink'), findsOneWidget);
+    expect(find.text('วันและเวลานัดหมาย'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('acceptTechnicianBooking')),
       findsOneWidget,
     );
     expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('acceptTechnicianBooking')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(find.text('ยังไม่สามารถรับคำขอได้ในขณะนี้'), findsOneWidget);
+    expect(
       find.byKey(const ValueKey('rejectTechnicianBooking')),
       findsOneWidget,
+    );
+    expect(find.byType(BottomNavigationBar), findsNothing);
+    expect(find.text('ลูกค้า'), findsOneWidget);
+    expect(find.text('Test Technician'), findsNothing);
+    expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('technicianBookingChatDisabled')),
+          )
+          .onPressed,
+      isNull,
     );
 
     await tester.pumpWidget(
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.accepted),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Accepted'), findsOneWidget);
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
     expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
     expect(find.byKey(const ValueKey('rejectTechnicianBooking')), findsNothing);
-    expect(find.text('Service address'), findsOneWidget);
+    await tester.ensureVisible(find.text('ที่อยู่ให้บริการ'));
+    expect(find.text('ที่อยู่ให้บริการ'), findsOneWidget);
 
     await tester.pumpWidget(
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.inProgress),
     );
     await tester.pumpAndSettle();
-    expect(find.text('In progress'), findsOneWidget);
-    await _scrollDetailToActions(tester);
+    expect(find.text('กำลังดำเนินการ'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('completeTechnicianWork')),
       findsOneWidget,
@@ -112,63 +155,193 @@ void main() {
     expect(find.byKey(const ValueKey('startTechnicianWork')), findsNothing);
   });
 
+  testWidgets('shows a short Booking ID and copy action', (tester) async {
+    _setTallViewport(tester);
+    await tester.pumpWidget(_detailApp(_FakeRepository()));
+    await tester.pumpAndSettle();
+    expect(find.text('#${_bookingId.substring(0, 8)}'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('copyTechnicianBookingId')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('renders RPC customer identity and coarse service area', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final repository = _FakeRepository()
+      ..detail = _detail(
+        customerDisplayName: 'waris',
+        serviceArea: const TechnicianServiceArea(
+          district: 'วัฒนา',
+          province: 'กรุงเทพมหานคร',
+        ),
+      );
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+
+    expect(find.text('waris'), findsOneWidget);
+    expect(find.text('W'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('technicianBookingServiceArea')),
+      findsOneWidget,
+    );
+    expect(find.text('วัฒนา, กรุงเทพมหานคร'), findsOneWidget);
+    expect(
+      find.text('ที่อยู่โดยละเอียดจะแสดงเมื่อยืนยันนัดหมายแล้ว'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('technicianBookingAddress')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .getTopLeft(
+            find.byKey(const ValueKey('technicianBookingServiceAreaTitle')),
+          )
+          .dy,
+      lessThan(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('technicianBookingProblemCard')),
+            )
+            .dy,
+      ),
+    );
+  });
+
+  testWidgets(
+    'uses Unicode Thai initial and hides service area beside address',
+    (tester) async {
+      _setTallViewport(tester);
+      final repository = _FakeRepository()
+        ..status = TechnicianJobStatus.accepted
+        ..detail = _detail(
+          status: TechnicianJobStatus.accepted,
+          customerDisplayName: 'สมชาย',
+          includeAddress: true,
+          serviceArea: const TechnicianServiceArea(
+            district: 'วัฒนา',
+            province: 'กรุงเทพมหานคร',
+          ),
+        );
+      await tester.pumpWidget(_detailApp(repository));
+      await tester.pumpAndSettle();
+
+      expect(find.text('สมชาย'), findsOneWidget);
+      expect(find.text('ส'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('technicianBookingAddress')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('technicianBookingServiceArea')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('technicianBookingAddress')))
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('technicianBookingProblemCard')),
+              )
+              .dy,
+        ),
+      );
+    },
+  );
+
+  testWidgets('shows only future relative appointment labels', (tester) async {
+    _setTallViewport(tester);
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    final scheduledAt = DateTime(
+      tomorrow.year,
+      tomorrow.month,
+      tomorrow.day,
+      10,
+    );
+    final repository = _FakeRepository()
+      ..detail = _detail(scheduledAt: scheduledAt);
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('technicianBookingAppointmentRelative')),
+      findsOneWidget,
+    );
+    expect(find.text('พรุ่งนี้'), findsOneWidget);
+  });
+
   testWidgets('accepted work can start and in-progress work can complete', (
     tester,
   ) async {
+    _setTallViewport(tester);
     final repository = _FakeRepository()..status = TechnicianJobStatus.accepted;
     await tester.pumpWidget(_detailApp(repository));
     await tester.pumpAndSettle();
-    expect(find.text('Accepted'), findsOneWidget);
-    await _scrollDetailToActions(tester);
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
 
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('startTechnicianWork')),
-    );
     await tester.tap(find.byKey(const ValueKey('startTechnicianWork')));
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันการเริ่มงาน'), findsOneWidget);
+    expect(repository.transitionCalls, 0);
+    await tester.tap(find.byKey(const ValueKey('confirmStartTechnicianWork')));
     await tester.pumpAndSettle();
     expect(repository.transitionTarget, TechnicianJobStatus.inProgress);
     expect(repository.status, TechnicianJobStatus.inProgress);
-    await _scrollDetailToActions(tester);
     expect(
       find.byKey(const ValueKey('completeTechnicianWork')),
       findsOneWidget,
     );
 
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('completeTechnicianWork')),
-    );
+    ScaffoldMessenger.of(
+      tester.element(find.byKey(const ValueKey('completeTechnicianWork'))),
+    ).hideCurrentSnackBar();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('completeTechnicianWork')));
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันงานเสร็จสิ้น'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('confirmCompleteTechnicianWork')),
+    );
     await tester.pumpAndSettle();
     expect(repository.transitionTarget, TechnicianJobStatus.completed);
     expect(repository.status, TechnicianJobStatus.completed);
     expect(find.byKey(const ValueKey('completeTechnicianWork')), findsNothing);
   });
 
-  testWidgets('uses the approved minimal detail theme', (tester) async {
+  testWidgets('uses the existing FixMatch theme for detail UI', (tester) async {
+    _setTallViewport(tester);
     await tester.pumpWidget(_detailApp(_FakeRepository()));
     await tester.pumpAndSettle();
 
-    final theme = Theme.of(tester.element(find.text('Job detail')));
+    final theme = Theme.of(tester.element(find.text('รายละเอียดคำขอ')));
     expect(theme.useMaterial3, isTrue);
-    expect(theme.colorScheme.primary, const Color(0xFF176B52));
-    expect(theme.scaffoldBackgroundColor, const Color(0xFFF8F9FA));
-    expect(theme.textTheme.bodyLarge?.fontFamily, 'Noto Sans Thai');
-    expect(theme.cardTheme.shape, isA<RoundedRectangleBorder>());
+    expect(theme.colorScheme.primary, AppColors.brand);
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+      AppColors.customerBackground,
+    );
   });
 
   testWidgets('Reject requires a fixed reason and refreshes after success', (
     tester,
   ) async {
+    _setTallViewport(tester);
     final repository = _FakeRepository();
     await tester.pumpWidget(_detailApp(repository));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('rejectTechnicianBooking')));
     await tester.pumpAndSettle();
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('Not qualified for this job'), findsOneWidget);
-    expect(find.text('Outside service area'), findsOneWidget);
-    expect(find.text('Other'), findsOneWidget);
+    expect(find.text('ไม่สะดวกรับงานในช่วงเวลานี้'), findsOneWidget);
+    expect(find.text('อยู่นอกขอบเขตความเชี่ยวชาญ'), findsOneWidget);
+    expect(find.text('อยู่นอกพื้นที่ให้บริการ'), findsOneWidget);
+    expect(find.text('อื่น ๆ'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('technicianRejectReason-outside_service_area')),
     );
@@ -192,21 +365,30 @@ void main() {
       TechnicianRejectionReason.outsideServiceArea,
     );
     expect(repository.detailCalls, greaterThan(1));
-    expect(repository.loadCalls, 1);
-    expect(find.text('Rejected'), findsOneWidget);
+    expect(repository.loadCalls, greaterThan(1));
+    expect(find.text('ปฏิเสธแล้ว'), findsOneWidget);
     expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
   });
 
   testWidgets(
     'prevents duplicate submit and reloads latest status on conflict',
     (tester) async {
+      _setTallViewport(tester);
       final repository = _FakeRepository()
         ..transitionCompleter = Completer<void>();
       await tester.pumpWidget(_detailApp(repository));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('rejectTechnicianBooking')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('technicianRejectReason-other')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('confirmRejectTechnicianBooking')),
+      );
+      await tester.pumpAndSettle();
       expect(repository.transitionCalls, 1);
       expect(
         tester
@@ -216,59 +398,272 @@ void main() {
             .onPressed,
         isNull,
       );
+      expect(repository.status, TechnicianJobStatus.pending);
       repository.transitionCompleter!.complete();
       await tester.pumpAndSettle();
       expect(repository.transitionCalls, 1);
-      expect(repository.status, TechnicianJobStatus.accepted);
-      expect(repository.detailCalls, greaterThan(1));
-      expect(repository.loadCalls, 1);
+      expect(repository.status, TechnicianJobStatus.rejected);
 
       final conflictRepository = _FakeRepository()..conflictOnTransition = true;
       await tester.pumpWidget(_detailApp(conflictRepository));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
+      await tester.tap(find.byKey(const ValueKey('rejectTechnicianBooking')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('technicianRejectReason-other')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('confirmRejectTechnicianBooking')),
+      );
       await tester.pumpAndSettle();
       expect(conflictRepository.status, TechnicianJobStatus.accepted);
-      expect(find.text('Accepted'), findsOneWidget);
+      expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
       expect(
         find.text(
-          'Booking changed or action is not permitted. Latest status loaded.',
+          'สถานะเปลี่ยนหรือคุณไม่มีสิทธิ์ดำเนินการ โหลดสถานะล่าสุดแล้ว',
         ),
         findsOneWidget,
       );
     },
   );
-}
 
-Future<void> _scrollDetailToActions(WidgetTester tester) async {
-  await tester.drag(
-    find.byKey(const ValueKey('technicianJobDetailContent')),
-    const Offset(0, -700),
+  testWidgets('all statuses show Thai labels and status-appropriate actions', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    const expected = {
+      TechnicianJobStatus.pending: ('รอตอบกลับ', true, false, false),
+      TechnicianJobStatus.accepted: ('ยืนยันนัดหมายแล้ว', false, true, false),
+      TechnicianJobStatus.inProgress: ('กำลังดำเนินการ', false, false, true),
+      TechnicianJobStatus.completed: ('เสร็จสิ้น', false, false, false),
+      TechnicianJobStatus.cancelled: ('ยกเลิกแล้ว', false, false, false),
+      TechnicianJobStatus.rejected: ('ปฏิเสธแล้ว', false, false, false),
+    };
+    for (final entry in expected.entries) {
+      await tester.pumpWidget(
+        _detailApp(_FakeRepository()..status = entry.key),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(entry.value.$1), findsOneWidget);
+      expect(
+        find
+            .byKey(const ValueKey('rejectTechnicianBooking'))
+            .evaluate()
+            .isNotEmpty,
+        entry.value.$2,
+      );
+      expect(
+        find.byKey(const ValueKey('startTechnicianWork')).evaluate().isNotEmpty,
+        entry.value.$3,
+      );
+      expect(
+        find
+            .byKey(const ValueKey('completeTechnicianWork'))
+            .evaluate()
+            .isNotEmpty,
+        entry.value.$4,
+      );
+      expect(find.byType(BottomNavigationBar), findsNothing);
+    }
+  });
+
+  testWidgets(
+    'gallery displays 0 to 5 actual uploaded images with a 3 tile cap',
+    (tester) async {
+      _setTallViewport(tester);
+      for (var count = 0; count <= 5; count++) {
+        final images = _FakeImagesDataSource(count: count);
+        await tester.pumpWidget(_detailApp(_FakeRepository(), images: images));
+        await tester.pumpAndSettle();
+        if (count == 0) {
+          expect(
+            find.byKey(const ValueKey('technicianBookingImagesHeading')),
+            findsNothing,
+          );
+        } else {
+          expect(find.text('รูปภาพประกอบ ($count รูป)'), findsOneWidget);
+          for (var imageOrder = 1; imageOrder <= 5; imageOrder++) {
+            expect(
+              find.byKey(ValueKey('technicianBookingImage-$imageOrder')),
+              imageOrder <= (count < 3 ? count : 3)
+                  ? findsOneWidget
+                  : findsNothing,
+            );
+          }
+          expect(
+            find.byKey(const ValueKey('technicianBookingImageCountBadge')),
+            count > 3 ? findsOneWidget : findsNothing,
+          );
+          if (count > 3) expect(find.text('$count'), findsOneWidget);
+        }
+        expect(images.signedUrlCalls, count);
+      }
+    },
   );
-  await tester.pumpAndSettle();
+
+  testWidgets(
+    'fullscreen gallery opens at tapped tile and swipes to image five',
+    (tester) async {
+      _setTallViewport(tester);
+      final images = _FakeImagesDataSource(count: 5);
+      await tester.pumpWidget(_detailApp(_FakeRepository(), images: images));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('technicianBookingImageCountBadge')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('technicianBookingImageCountBadge')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 5'), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tester.drag(
+        find.byKey(const ValueKey('technicianBookingImagePageView')),
+        const Offset(-500, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('4 / 5'), findsOneWidget);
+      await tester.drag(
+        find.byKey(const ValueKey('technicianBookingImagePageView')),
+        const Offset(-500, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('5 / 5'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('closeTechnicianBookingImageGallery')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('รายละเอียดคำขอ'), findsOneWidget);
+    },
+  );
+
+  testWidgets('gallery metadata error retries without hiding booking details', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final images = _FakeImagesDataSource(count: 1)..failFirstLoad = true;
+    await tester.pumpWidget(_detailApp(_FakeRepository(), images: images));
+    await tester.pumpAndSettle();
+    expect(find.text('Leaking sink'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('retryTechnicianBookingImages')),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('retryTechnicianBookingImages')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('retryTechnicianBookingImages')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('รูปภาพประกอบ (1 รูป)'), findsOneWidget);
+  });
+
+  testWidgets('signed URL error is isolated to gallery and can retry', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final images = _FakeImagesDataSource(count: 1)..failFirstSignedUrl = true;
+    await tester.pumpWidget(_detailApp(_FakeRepository(), images: images));
+    await tester.pumpAndSettle();
+    expect(find.text('Leaking sink'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('retryTechnicianBookingImages')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('retryTechnicianBookingImages')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('รูปภาพประกอบ (1 รูป)'), findsOneWidget);
+  });
+
+  testWidgets('detail layout fits 320, 390 and 800 pixel widths', (
+    tester,
+  ) async {
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      final repository = _FakeRepository()
+        ..serviceCategoryName = 'ช่างกุญแจซ่อมและเปลี่ยนระบบกลอนประตูภายในบ้าน'
+        ..detail = _detail(
+          customerDisplayName:
+              'ชื่อบัญชีลูกค้ายาวมากสำหรับตรวจสอบการตัดข้อความ',
+          serviceArea: const TechnicianServiceArea(
+            district: 'วัฒนา',
+            province: 'กรุงเทพมหานคร',
+          ),
+        );
+      await tester.pumpWidget(_detailApp(repository));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'width $width');
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('technicianBookingHero')))
+            .height,
+        lessThan(140),
+        reason: 'compact header at width $width',
+      );
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('technicianBookingStatus')))
+            .overlaps(
+              tester.getRect(
+                find.byKey(const ValueKey('technicianBookingCategoryLineArt')),
+              ),
+            ),
+        isFalse,
+        reason: 'service status and illustration overlap at width $width',
+      );
+    }
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  });
 }
 
-Widget _detailApp(_FakeRepository repository) => ProviderScope(
+void _setTallViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Widget _detailApp(
+  _FakeRepository repository, {
+  _FakeImagesDataSource? images,
+}) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
     currentUserProvider.overrideWithValue(_technician),
     technicianJobRepositoryProvider.overrideWithValue(repository),
+    customerBookingImagesRepositoryProvider.overrideWithValue(
+      CustomerBookingImagesRepository(
+        images ?? _FakeImagesDataSource(count: 0),
+      ),
+    ),
   ],
-  child: const MaterialApp(
-    home: TechnicianJobDetailScreen(bookingId: _bookingId),
+  child: MaterialApp(
+    theme: AppTheme.lightTheme,
+    home: const TechnicianJobDetailScreen(bookingId: _bookingId),
   ),
 );
 
 TechnicianJobDetail _detail({
   TechnicianJobStatus status = TechnicianJobStatus.pending,
   bool includeAddress = false,
+  String? customerDisplayName,
+  TechnicianServiceArea? serviceArea,
+  DateTime? scheduledAt,
 }) => TechnicianJobDetail(
   bookingId: _bookingId,
   serviceCategoryId: _categoryId,
-  scheduledAt: DateTime.utc(2026, 12, 10, 10),
+  scheduledAt: scheduledAt ?? DateTime.utc(2026, 12, 10, 10),
   status: status,
   statusUpdatedAt: DateTime.utc(2026, 12, 8, 10),
   problemDescription: 'Leaking sink',
+  customerDisplayName: customerDisplayName,
+  serviceArea: serviceArea,
   address: includeAddress
       ? const TechnicianBookingAddress(
           label: 'Home',
@@ -280,6 +675,7 @@ TechnicianJobDetail _detail({
 
 class _FakeRepository implements TechnicianJobRepository {
   TechnicianJobStatus status = TechnicianJobStatus.pending;
+  String serviceCategoryName = 'Plumbing';
   TechnicianJobDetail? detail = _detail();
   Completer<TechnicianJobDetail?>? detailCompleter;
   Completer<void>? transitionCompleter;
@@ -304,6 +700,9 @@ class _FakeRepository implements TechnicianJobRepository {
     return _detail(
       status: status,
       includeAddress: status != TechnicianJobStatus.pending,
+      customerDisplayName: detail?.customerDisplayName,
+      serviceArea: detail?.serviceArea,
+      scheduledAt: detail?.scheduledAt,
     );
   }
 
@@ -316,7 +715,7 @@ class _FakeRepository implements TechnicianJobRepository {
       TechnicianJob(
         id: _bookingId,
         serviceCategoryId: _categoryId,
-        serviceCategoryName: 'Plumbing',
+        serviceCategoryName: serviceCategoryName,
         scheduledAt: DateTime.utc(2026, 12, 10, 10),
         status: status,
         createdAt: DateTime.utc(2026, 12, 8),
@@ -347,5 +746,55 @@ class _FakeRepository implements TechnicianJobRepository {
       status: status,
       statusUpdatedAt: DateTime.utc(2026, 12, 8, 11),
     );
+  }
+}
+
+class _FakeImagesDataSource implements CustomerBookingImagesDataSource {
+  _FakeImagesDataSource({required this.count});
+
+  final int count;
+  bool failFirstLoad = false;
+  bool failFirstSignedUrl = false;
+  int loadCalls = 0;
+  int signedUrlCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> loadUploadedMetadata(
+    String bookingId,
+  ) async {
+    loadCalls++;
+    if (failFirstLoad && loadCalls == 1) {
+      throw StateError('Image service unavailable');
+    }
+    return [
+      for (var index = count; index > 0; index--)
+        {
+          'id': 'image-$index',
+          'booking_id': bookingId,
+          'image_order': index,
+          'object_path': '$bookingId/$index.jpg',
+          'upload_status': 'uploaded',
+        },
+      {
+        'id': 'pending-image',
+        'booking_id': bookingId,
+        'image_order': 6,
+        'object_path': '$bookingId/pending.jpg',
+        'upload_status': 'pending',
+      },
+    ];
+  }
+
+  @override
+  Future<String> createSignedUrl(
+    String objectPath,
+    int expiresInSeconds,
+  ) async {
+    signedUrlCalls++;
+    expect(expiresInSeconds, 3600);
+    if (failFirstSignedUrl && signedUrlCalls == 1) {
+      throw StateError('Signed URL service unavailable');
+    }
+    return 'https://example.invalid/$objectPath';
   }
 }

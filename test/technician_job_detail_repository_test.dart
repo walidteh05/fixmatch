@@ -21,7 +21,47 @@ void main() {
       expect(detail.status, TechnicianJobStatus.pending);
       expect(detail.problemDescription, 'Leaking sink');
       expect(detail.address, isNull);
+      expect(detail.customerDisplayName, isNull);
+      expect(detail.serviceArea, isNull);
     });
+
+    test('parses and trims customer identity and coarse service area', () {
+      final detail = TechnicianJobDetail.fromJson(
+        _detailJson()
+          ..['customer_display_name'] = '  สมชาย  '
+          ..['service_area'] = {
+            'district': ' วัฒนา ',
+            'province': ' กรุงเทพมหานคร ',
+          },
+      );
+      expect(detail.customerDisplayName, 'สมชาย');
+      expect(detail.serviceArea?.district, 'วัฒนา');
+      expect(detail.serviceArea?.province, 'กรุงเทพมหานคร');
+      expect(detail.serviceArea?.hasLocation, isTrue);
+    });
+
+    test(
+      'treats absent, null, empty and malformed optional RPC fields safely',
+      () {
+        for (final payload in [
+          _detailJson(),
+          _detailJson()
+            ..['customer_display_name'] = null
+            ..['service_area'] = null,
+          _detailJson()
+            ..['customer_display_name'] = '   '
+            ..['service_area'] = {'district': ' ', 'province': null},
+          _detailJson()
+            ..['customer_display_name'] = 42
+            ..['service_area'] = 'not-an-object',
+        ]) {
+          expect(() => TechnicianJobDetail.fromJson(payload), returnsNormally);
+          final detail = TechnicianJobDetail.fromJson(payload);
+          expect(detail.customerDisplayName, isNull);
+          expect(detail.serviceArea?.hasLocation ?? false, isFalse);
+        }
+      },
+    );
 
     test('parses an address returned by the RPC', () {
       final detail = TechnicianJobDetail.fromJson(

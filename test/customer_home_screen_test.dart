@@ -13,8 +13,8 @@ void main() {
     WidgetTester tester, {
     User? user,
     List<RecommendedTechnician> technicians = const [],
-  }) {
-    return tester.pumpWidget(
+  }) async {
+    await tester.pumpWidget(
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(user),
@@ -25,6 +25,7 @@ void main() {
         child: const MaterialApp(home: CustomerHomeScreen()),
       ),
     );
+    await tester.pumpAndSettle();
   }
 
   testWidgets('shows the signed-in customer name in the greeting', (
@@ -44,7 +45,7 @@ void main() {
 
     expect(
       find.text(
-        '\u{e2a}\u{e27}\u{e31}\u{e2a}\u{e14}\u{e35}, \u{e2a}\u{e21}\u{e0a}\u{e32}\u{e22}\u{20}\u{e43}\u{e08}\u{e14}\u{e35}',
+        '\u{e2a}\u{e27}\u{e31}\u{e2a}\u{e14}\u{e35}, \u{e2a}\u{e21}\u{e0a}\u{e32}\u{e22}\u{20}\u{e43}\u{e08}\u{e14}\u{e35} 👋',
       ),
       findsOneWidget,
     );
@@ -61,14 +62,11 @@ void main() {
   ) async {
     await pumpCustomerHome(tester);
 
-    expect(find.text('มีปัญหาเรื่องบ้านใช่ไหม?'), findsOneWidget);
-    expect(
-      find.text('ค้นหาช่างที่เหมาะกับงานของคุณได้ที่ FixMatch'),
-      findsOneWidget,
-    );
+    expect(find.text('หาช่างง่าย\nจองงานได้ทันที'), findsOneWidget);
+    expect(find.text('ค้นหาช่างที่เหมาะกับงานของคุณได้ที่นี่'), findsOneWidget);
 
-    await tester.tap(find.text('ค้นหาช่างเลย'));
-    await tester.pump();
+    await tester.tap(find.text('ค้นหาช่างเลย  ›'));
+    await tester.pumpAndSettle();
 
     final searchField = tester.widget<TextField>(
       find.byKey(const ValueKey('customerHomeSearchField')),
@@ -139,7 +137,7 @@ void main() {
 
     await tester.tap(find.text('Bookings'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign in to view bookings'), findsOneWidget);
+    expect(find.text('เข้าสู่ระบบเพื่อดูรายการจอง'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
@@ -160,9 +158,7 @@ void main() {
     tester,
   ) async {
     await pumpCustomerHome(tester);
-    await tester.tap(
-      find.byTooltip('\u0e15\u0e31\u0e27\u0e01\u0e23\u0e2d\u0e07'),
-    );
+    await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     expect(
       find.text(
@@ -190,12 +186,15 @@ void main() {
     await pumpCustomerHome(tester);
     final searchField = find.byKey(const ValueKey('customerHomeSearchField'));
 
-    expect(
-      find.text('\u{e0a}\u{e48}\u{e32}\u{e07}\u{e41}\u{e2d}\u{e23}\u{e4c}'),
-      findsOneWidget,
-    );
     await tester.enterText(searchField, '\u{e01}\u{e38}\u{e0d}\u{e41}\u{e08}');
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text(
+        '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e01}\u{e38}\u{e0d}\u{e41}\u{e08}',
+      ),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.text(
         '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e01}\u{e38}\u{e0d}\u{e41}\u{e08}',
@@ -211,7 +210,7 @@ void main() {
       searchField,
       '\u{e44}\u{e21}\u{e48}\u{e21}\u{e35}\u{e2b}\u{e21}\u{e27}\u{e14}\u{e19}\u{e35}\u{e49}',
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       find.text(
         '\u{e44}\u{e21}\u{e48}\u{e1e}\u{e1a}\u{e2b}\u{e21}\u{e27}\u{e14}\u{e2b}\u{e21}\u{e39}\u{e48}\u{e17}\u{e35}\u{e48}\u{e04}\u{e49}\u{e19}\u{e2b}\u{e32}',
@@ -219,40 +218,65 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(searchField);
     await tester.tap(
       find.byTooltip(
         '\u{e25}\u{e49}\u{e32}\u{e07}\u{e04}\u{e33}\u{e04}\u{e49}\u{e19}\u{e2b}\u{e32}',
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('\u{e0a}\u{e48}\u{e32}\u{e07}\u{e41}\u{e2d}\u{e23}\u{e4c}'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.text('\u{e0a}\u{e48}\u{e32}\u{e07}\u{e41}\u{e2d}\u{e23}\u{e4c}'),
       findsOneWidget,
     );
-    await tester.ensureVisible(
-      find.text(
-        '\u{e14}\u{e39}\u{e17}\u{e31}\u{e49}\u{e07}\u{e2b}\u{e21}\u{e14}',
-      ),
-    );
-    await tester.tap(
-      find.text(
-        '\u{e14}\u{e39}\u{e17}\u{e31}\u{e49}\u{e07}\u{e2b}\u{e21}\u{e14}',
-      ),
-    );
-    await tester.pump();
     expect(
       find.text(
         '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e01}\u{e38}\u{e0d}\u{e41}\u{e08}',
       ),
       findsOneWidget,
     );
+
+    final collapseCategories = find.text(
+      '\u0e22\u0e48\u0e2d\u0e2b\u0e21\u0e27\u0e14\u0e2b\u0e21\u0e39\u0e48',
+    );
+    await tester.ensureVisible(collapseCategories);
+    await tester.tap(collapseCategories);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e01}\u{e38}\u{e0d}\u{e41}\u{e08}',
+      ),
+      findsNothing,
+    );
+    expect(
+      find.text('\u{e0a}\u{e48}\u{e32}\u{e07}\u{e41}\u{e2d}\u{e23}\u{e4c}'),
+      findsOneWidget,
+    );
+
+    final showAllCategories = find.text(
+      '\u0e14\u0e39\u0e17\u0e31\u0e49\u0e07\u0e2b\u0e21\u0e14',
+    );
+    await tester.ensureVisible(showAllCategories);
+    await tester.tap(showAllCategories);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('selecting a category shows selected state', (tester) async {
     await pumpCustomerHome(tester);
-    await tester.tap(
-      find.text('\u0e0a\u0e48\u0e32\u0e07\u0e41\u0e2d\u0e23\u0e4c'),
+    final category = find.text(
+      '\u0e0a\u0e48\u0e32\u0e07\u0e41\u0e2d\u0e23\u0e4c',
     );
+    await tester.scrollUntilVisible(
+      category,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(category);
     await tester.pump();
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
   });

@@ -26,9 +26,7 @@ final _technician = User.fromJson({
 });
 
 void main() {
-  testWidgets('groups jobs by status and displays only safe summary fields', (
-    tester,
-  ) async {
+  testWidgets('shows Thai tabs and filters jobs by status', (tester) async {
     _setTallViewport(tester);
     final repository = _FakeTechnicianJobRepository([
       _job(_pendingId, TechnicianJobStatus.pending),
@@ -51,24 +49,34 @@ void main() {
     await tester.pumpWidget(_jobsApp(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('New'), findsOneWidget);
-    expect(find.text('Active'), findsOneWidget);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
-    expect(find.text('Accepted'), findsOneWidget);
-    expect(find.text('In progress'), findsOneWidget);
-    expect(find.text('Rejected'), findsOneWidget);
-    expect(find.text('Cancelled'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Air conditioning'), findsNWidgets(6));
+    expect(find.text('คำขอใหม่ (1)'), findsOneWidget);
+    expect(find.text('งานปัจจุบัน'), findsOneWidget);
+    expect(find.text('ประวัติ'), findsOneWidget);
+    expect(find.text('รอตอบกลับ'), findsOneWidget);
+    expect(find.text('Air conditioning'), findsOneWidget);
+    expect(find.textContaining('#22222222'), findsOneWidget);
     expect(find.textContaining('private customer data'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('technicianJobsTab-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
+    expect(find.text('กำลังดำเนินการ'), findsOneWidget);
+    expect(find.text('รอตอบกลับ'), findsNothing);
+    expect(find.textContaining('#44444444'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('technicianJobsTab-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('เสร็จสิ้น'), findsOneWidget);
+    expect(find.text('ปฏิเสธแล้ว'), findsOneWidget);
+    expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
+    expect(find.textContaining('#55555555'), findsOneWidget);
   });
 
   testWidgets('shows an empty state when no jobs are assigned', (tester) async {
     await tester.pumpWidget(_jobsApp(_FakeTechnicianJobRepository([])));
     await tester.pumpAndSettle();
 
-    expect(find.text('No jobs yet'), findsOneWidget);
+    expect(find.text('ยังไม่มีคำขอใหม่'), findsOneWidget);
   });
 
   testWidgets('shows loading before the repository completes', (tester) async {
@@ -91,31 +99,124 @@ void main() {
 
     await tester.pumpWidget(_jobsApp(repository));
     await tester.pumpAndSettle();
-    expect(find.text('Could not load jobs'), findsOneWidget);
+    expect(find.text('โหลดรายการจองไม่สำเร็จ'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('retryTechnicianJobs')));
+    await tester.tap(find.byKey(const ValueKey('retryTechnicianJobs-0')));
     await tester.pumpAndSettle();
 
     expect(repository.loadCalls, 2);
     expect(find.byKey(ValueKey('technicianJob-$_pendingId')), findsOneWidget);
   });
 
-  testWidgets('pull to refresh reloads jobs', (tester) async {
+  testWidgets('tabs are swipeable and preserve each tab scroll position', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final jobs = [
+      for (var i = 0; i < 8; i++)
+        _job(
+          '66666666-6666-4666-8666-${i.toString().padLeft(12, '0')}',
+          TechnicianJobStatus.pending,
+        ),
+      _job(_acceptedId, TechnicianJobStatus.accepted),
+      _job(_completedId, TechnicianJobStatus.completed),
+    ];
+    await tester.pumpWidget(_jobsApp(_FakeTechnicianJobRepository(jobs)));
+    await tester.pumpAndSettle();
+
+    final firstTabList = find.byKey(const ValueKey('technicianJobsRefresh-0'));
+    await tester.drag(firstTabList, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    final firstTabOffset = tester
+        .state<ScrollableState>(
+          find
+              .descendant(of: firstTabList, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position
+        .pixels;
+    expect(firstTabOffset, greaterThan(0));
+
+    await tester.tap(find.byKey(const ValueKey('technicianJobsTab-1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('technicianJobsRefresh-1')),
+      findsOneWidget,
+    );
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('technicianJobsTabView')),
+      const Offset(-500, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('เสร็จสิ้น'), findsOneWidget);
+
+    await tester.drag(
+      find.byKey(const ValueKey('technicianJobsTabView')),
+      const Offset(500, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('technicianJobsTab-0')));
+    await tester.pumpAndSettle();
+    final restoredList = find.byKey(const ValueKey('technicianJobsRefresh-0'));
+    final restoredOffset = tester
+        .state<ScrollableState>(
+          find
+              .descendant(of: restoredList, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position
+        .pixels;
+    expect(restoredOffset, closeTo(firstTabOffset, 1));
+  });
+
+  testWidgets('pull to refresh reloads from each selected tab', (tester) async {
     final repository = _FakeTechnicianJobRepository([
       _job(_pendingId, TechnicianJobStatus.pending),
+      _job(_acceptedId, TechnicianJobStatus.accepted),
+      _job(_completedId, TechnicianJobStatus.completed),
     ]);
     await tester.pumpWidget(_jobsApp(repository));
     await tester.pumpAndSettle();
 
-    await tester.drag(
-      find.byKey(const ValueKey('technicianJobsRefresh')),
-      const Offset(0, 420),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
+    for (var index = 0; index < 3; index++) {
+      if (index > 0) {
+        await tester.tap(find.byKey(ValueKey('technicianJobsTab-$index')));
+        await tester.pumpAndSettle();
+      }
+      final callsBefore = repository.loadCalls;
+      await tester.drag(
+        find.byKey(ValueKey('technicianJobsRefresh-$index')),
+        const Offset(0, 360),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(repository.loadCalls, callsBefore + 1);
+    }
+  });
 
-    expect(repository.loadCalls, greaterThan(1));
+  testWidgets('renders without overflow at narrow and wide widths', (
+    tester,
+  ) async {
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        _jobsApp(
+          _FakeTechnicianJobRepository([
+            _job(_pendingId, TechnicianJobStatus.pending),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
   });
 }
 

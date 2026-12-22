@@ -1,73 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../app/router/app_routes.dart';
+import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_text_styles.dart';
+import '../../../../features/customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../domain/technician_job.dart';
 import '../../domain/technician_job_detail.dart';
 import '../../technician_providers.dart';
-import '../widgets/technician_bottom_navigation.dart';
-
-const _detailPrimary = Color(0xFF176B52);
-const _detailBackground = Color(0xFFF8F9FA);
-const _detailText = Color(0xFF202522);
-const _detailBorder = Color(0xFFE4E9E6);
-const _detailFontFamily = 'Noto Sans Thai';
+import '../widgets/technician_booking_image_gallery.dart';
 
 bool _isBookingUnavailable(Object error) =>
     error is PostgrestException && error.code == '42501';
-
-ThemeData _technicianJobDetailTheme(BuildContext context) {
-  final baseTheme = Theme.of(context);
-  return baseTheme.copyWith(
-    scaffoldBackgroundColor: _detailBackground,
-    colorScheme: baseTheme.colorScheme.copyWith(
-      primary: _detailPrimary,
-      onPrimary: Colors.white,
-      surface: Colors.white,
-      onSurface: _detailText,
-      onSurfaceVariant: const Color(0xFF59635D),
-      outline: _detailBorder,
-    ),
-    textTheme: baseTheme.textTheme.apply(
-      fontFamily: _detailFontFamily,
-      bodyColor: _detailText,
-      displayColor: _detailText,
-    ),
-    appBarTheme: baseTheme.appBarTheme.copyWith(
-      backgroundColor: _detailBackground,
-      foregroundColor: _detailText,
-      elevation: 0,
-    ),
-    cardTheme: baseTheme.cardTheme.copyWith(
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _detailBorder),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: _detailPrimary,
-        minimumSize: const Size.fromHeight(48),
-        side: const BorderSide(color: _detailPrimary),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    ),
-    dialogTheme: baseTheme.dialogTheme.copyWith(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-    ),
-  );
-}
 
 class TechnicianJobDetailScreen extends ConsumerStatefulWidget {
   const TechnicianJobDetailScreen({required this.bookingId, super.key});
@@ -82,73 +28,111 @@ class TechnicianJobDetailScreen extends ConsumerStatefulWidget {
 class _TechnicianJobDetailScreenState
     extends ConsumerState<TechnicianJobDetailScreen> {
   bool _submitting = false;
+  bool _dialogOpen = false;
 
   @override
   Widget build(BuildContext context) {
-    final detailTheme = _technicianJobDetailTheme(context);
-
     final user = ref.watch(currentUserProvider);
     if (user == null) {
-      return Theme(
-        data: detailTheme,
-        child: const Scaffold(
-          body: SafeArea(
-            child: Center(child: Text('Sign in to view this job')),
-          ),
-        ),
+      return const Scaffold(
+        body: SafeArea(child: Center(child: Text('กรุณาเข้าสู่ระบบ'))),
       );
     }
 
     final detailProvider = technicianJobDetailProvider(widget.bookingId);
     final detail = ref.watch(detailProvider);
-    return Theme(
-      data: detailTheme,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Job detail')),
-        body: detail.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => _isBookingUnavailable(error)
-              ? const _JobUnavailable()
-              : _DetailError(onRetry: () => ref.invalidate(detailProvider)),
-          data: (job) => job == null
-              ? const _JobUnavailable()
-              : _JobDetailBody(
-                  job: job,
-                  submitting: _submitting,
-                  onAccept: () => _submit(
-                    userId: user.id,
-                    target: TechnicianJobStatus.accepted,
-                  ),
-                  onReject: () => _chooseRejectionReason(user.id),
-                  onStart: () => _submit(
-                    userId: user.id,
-                    target: TechnicianJobStatus.inProgress,
-                  ),
-                  onComplete: () => _submit(
-                    userId: user.id,
-                    target: TechnicianJobStatus.completed,
+    final jobs = ref.watch(technicianJobsProvider(user.id)).asData?.value;
+    final jobName = detail.asData?.value == null
+        ? null
+        : jobs
+              ?.where(
+                (job) =>
+                    job.id == detail.asData!.value!.bookingId &&
+                    job.serviceCategoryId ==
+                        detail.asData!.value!.serviceCategoryId,
+              )
+              .firstOrNull
+              ?.serviceCategoryName;
+
+    return Scaffold(
+      backgroundColor: AppColors.customerBackground,
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 370,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFDCEEFF),
+                      Color(0xFFEAF4FF),
+                      AppColors.customerBackground,
+                    ],
+                    stops: [0, .58, 1],
                   ),
                 ),
-        ),
-        bottomNavigationBar: TechnicianBottomNavigation(
-          selected: TechnicianBottomNavTab.jobs,
-          onHome: () => context.goNamed(AppRoute.technicianHome),
-          onJobs: () => context.goNamed(AppRoute.technicianJobs),
-          onProfile: () => context.pushNamed(AppRoute.technicianProfile),
+              ),
+            ),
+            Column(
+              children: [
+                _DetailAppHeader(
+                  onBack: () => Navigator.of(context).maybePop(),
+                ),
+                Expanded(
+                  child: detail.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (error, _) => _isBookingUnavailable(error)
+                        ? const _JobUnavailable()
+                        : _DetailError(
+                            onRetry: () => ref.invalidate(detailProvider),
+                          ),
+                    data: (job) => job == null
+                        ? const _JobUnavailable()
+                        : _JobDetailBody(
+                            job: job,
+                            serviceCategoryName: jobName,
+                            submitting: _submitting,
+                            onReject: () => _chooseRejectionReason(user.id),
+                            onStart: () => _confirmTransition(
+                              userId: user.id,
+                              target: TechnicianJobStatus.inProgress,
+                            ),
+                            onComplete: () => _confirmTransition(
+                              userId: user.id,
+                              target: TechnicianJobStatus.completed,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 
   Future<void> _chooseRejectionReason(String userId) async {
-    final reason = await showDialog<TechnicianRejectionReason>(
-      context: context,
-      builder: (context) => Theme(
-        data: _technicianJobDetailTheme(context),
-        child: const _RejectBookingDialog(),
-      ),
-    );
-    if (reason == null || !mounted) return;
+    if (_submitting || _dialogOpen) return;
+    _dialogOpen = true;
+    TechnicianRejectionReason? reason;
+    try {
+      reason = await showDialog<TechnicianRejectionReason>(
+        context: context,
+        builder: (_) => const _RejectBookingDialog(),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+    if (reason == null || !mounted || _submitting) return;
     await _submit(
       userId: userId,
       target: TechnicianJobStatus.rejected,
@@ -156,12 +140,54 @@ class _TechnicianJobDetailScreenState
     );
   }
 
+  Future<void> _confirmTransition({
+    required String userId,
+    required TechnicianJobStatus target,
+  }) async {
+    if (_submitting || _dialogOpen) return;
+    _dialogOpen = true;
+    final start = target == TechnicianJobStatus.inProgress;
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(start ? 'ยืนยันการเริ่มงาน' : 'ยืนยันงานเสร็จสิ้น'),
+          content: Text(
+            start
+                ? 'ต้องการเริ่มดำเนินงานตามการจองนี้หรือไม่'
+                : 'ต้องการทำเครื่องหมายว่างานนี้เสร็จสิ้นแล้วหรือไม่',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('กลับไป'),
+            ),
+            FilledButton(
+              key: ValueKey(
+                start
+                    ? 'confirmStartTechnicianWork'
+                    : 'confirmCompleteTechnicianWork',
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('ยืนยัน'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+    if (confirmed != true || !mounted || _submitting) return;
+    await _submit(userId: userId, target: target);
+  }
+
   Future<void> _submit({
     required String userId,
     required TechnicianJobStatus target,
     TechnicianRejectionReason? reason,
   }) async {
-    if (_submitting) return;
+    if (_submitting || target == TechnicianJobStatus.accepted) return;
     setState(() => _submitting = true);
     final detailProvider = technicianJobDetailProvider(widget.bookingId);
     try {
@@ -175,20 +201,20 @@ class _TechnicianJobDetailScreenState
       await _reload(detailProvider, userId);
       if (mounted) {
         _showMessage(switch (target) {
-          TechnicianJobStatus.accepted => 'Booking accepted.',
-          TechnicianJobStatus.rejected => 'Booking rejected.',
-          TechnicianJobStatus.inProgress => 'Work started.',
-          TechnicianJobStatus.completed => 'Work completed.',
+          TechnicianJobStatus.rejected => 'ปฏิเสธคำขอแล้ว',
+          TechnicianJobStatus.inProgress => 'เริ่มงานแล้ว',
+          TechnicianJobStatus.completed => 'บันทึกว่างานเสร็จสิ้นแล้ว',
+          TechnicianJobStatus.accepted => 'ไม่สามารถรับคำขอโดยตรงได้',
           TechnicianJobStatus.pending ||
-          TechnicianJobStatus.cancelled => 'Booking updated.',
+          TechnicianJobStatus.cancelled => 'อัปเดตสถานะการจองแล้ว',
         });
       }
     } catch (error) {
       await _reload(detailProvider, userId);
       if (mounted) {
         final message = error is PostgrestException && error.code == '42501'
-            ? 'Booking changed or action is not permitted. Latest status loaded.'
-            : 'Could not update this booking. Latest status loaded.';
+            ? 'สถานะเปลี่ยนหรือคุณไม่มีสิทธิ์ดำเนินการ โหลดสถานะล่าสุดแล้ว'
+            : 'ดำเนินการไม่สำเร็จ โหลดสถานะล่าสุดแล้ว';
         _showMessage(message);
       }
     } finally {
@@ -206,130 +232,521 @@ class _TechnicianJobDetailScreenState
         ref.refresh(technicianJobsProvider(userId).future),
       ]);
     } catch (_) {
-      // The providers expose the refreshed data or their latest error state.
+      // The providers expose their latest data or error state.
     }
   }
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+        ),
+      );
   }
+}
+
+class _DetailAppHeader extends StatelessWidget {
+  const _DetailAppHeader({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: kToolbarHeight,
+    child: Row(
+      children: [
+        IconButton(
+          key: const ValueKey('technicianJobDetailBack'),
+          onPressed: onBack,
+          icon: const Icon(Icons.arrow_back_rounded),
+          tooltip: 'กลับ',
+        ),
+        Expanded(
+          child: Text(
+            'รายละเอียดคำขอ',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.headingSmall.copyWith(
+              color: AppColors.customerNavy,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const _FixMatchBranding(),
+      ],
+    ),
+  );
+}
+
+class _FixMatchBranding extends StatelessWidget {
+  const _FixMatchBranding();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 12),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.brand,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Icon(Icons.handyman_rounded, color: Colors.white),
+        ),
+        const SizedBox(width: 7),
+        const Text(
+          'FixMatch',
+          style: TextStyle(
+            color: AppColors.customerNavy,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _JobDetailBody extends StatelessWidget {
   const _JobDetailBody({
     required this.job,
+    required this.serviceCategoryName,
     required this.submitting,
-    required this.onAccept,
     required this.onReject,
     required this.onStart,
     required this.onComplete,
   });
 
   final TechnicianJobDetail job;
+  final String? serviceCategoryName;
   final bool submitting;
-  final VoidCallback onAccept;
   final VoidCallback onReject;
   final VoidCallback onStart;
   final VoidCallback onComplete;
 
   @override
-  Widget build(BuildContext context) {
-    final localTime = job.scheduledAt.toLocal();
-    final date = MaterialLocalizations.of(context).formatMediumDate(localTime);
-    final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(localTime));
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: ListView(
-          key: const ValueKey('technicianJobDetailContent'),
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-          children: [
-            _InfoCard(
-              title: 'Booking',
-              rows: [
-                _DetailRow('Status', job.status.label),
-                _DetailRow('Scheduled', '$date · $time'),
-                _DetailRow('Booking ID', job.bookingId),
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              key: const PageStorageKey('technicianJobDetailContent'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 22),
+              children: [
+                _BookingHero(
+                  job: job,
+                  serviceCategoryName: serviceCategoryName,
+                ),
+                const SizedBox(height: 12),
+                _CustomerInformationCard(
+                  customerDisplayName: job.customerDisplayName,
+                ),
+                const SizedBox(height: 12),
+                _AppointmentCard(scheduledAt: job.scheduledAt),
+                const SizedBox(height: 12),
+                if (job.address case final address?) ...[
+                  const SizedBox(height: 12),
+                  _AddressCard(address: address),
+                ] else if (job.serviceArea case final serviceArea?
+                    when serviceArea.hasLocation) ...[
+                  const SizedBox(height: 12),
+                  _ServiceAreaCard(serviceArea: serviceArea),
+                ],
+                const SizedBox(height: 12),
+                _ProblemDescriptionCard(
+                  bookingId: job.bookingId,
+                  description: job.problemDescription,
+                ),
+                if (_reasonMessage(job) case final reason?) ...[
+                  const SizedBox(height: 12),
+                  _ReasonCard(
+                    title: job.status == TechnicianJobStatus.rejected
+                        ? 'เหตุผลที่ปฏิเสธคำขอ'
+                        : 'เหตุผลที่ยกเลิกการจอง',
+                    message: reason,
+                  ),
+                ],
               ],
             ),
-            if (job.problemDescription != null) ...[
-              const SizedBox(height: 16),
-              _InfoCard(
-                title: 'Problem description',
-                rows: [_DetailRow(null, job.problemDescription!)],
-              ),
-            ],
-            if (job.rejectionReasonCode != null) ...[
-              const SizedBox(height: 16),
-              _InfoCard(
-                title: 'Rejection reason',
-                rows: [_DetailRow(null, job.rejectionReasonCode!)],
-              ),
-            ],
-            if (job.cancellationReasonCode != null) ...[
-              const SizedBox(height: 16),
-              _InfoCard(
-                title: 'Cancellation reason',
-                rows: [_DetailRow(null, job.cancellationReasonCode!)],
-              ),
-            ],
-            if (job.address case final address?) ...[
-              const SizedBox(height: 16),
-              _AddressCard(address: address),
-            ],
-            if (job.status == TechnicianJobStatus.pending) ...[
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const ValueKey('acceptTechnicianBooking'),
-                onPressed: submitting ? null : onAccept,
-                child: submitting
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Accept booking'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                key: const ValueKey('rejectTechnicianBooking'),
-                onPressed: submitting ? null : onReject,
-                child: const Text('Reject booking'),
-              ),
-            ],
-            if (job.status == TechnicianJobStatus.accepted) ...[
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const ValueKey('startTechnicianWork'),
-                onPressed: submitting ? null : onStart,
-                child: submitting
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Start work'),
-              ),
-            ],
-            if (job.status == TechnicianJobStatus.inProgress) ...[
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const ValueKey('completeTechnicianWork'),
-                onPressed: submitting ? null : onComplete,
-                child: submitting
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Complete work'),
-              ),
-            ],
-          ],
+          ),
         ),
+      ),
+      _StickyActions(
+        job: job,
+        submitting: submitting,
+        onReject: onReject,
+        onStart: onStart,
+        onComplete: onComplete,
+      ),
+    ],
+  );
+}
+
+class _BookingHero extends StatelessWidget {
+  const _BookingHero({required this.job, required this.serviceCategoryName});
+
+  final TechnicianJobDetail job;
+  final String? serviceCategoryName;
+
+  @override
+  Widget build(BuildContext context) {
+    final categoryName = serviceCategoryName?.trim();
+    final name = categoryName == null || categoryName.isEmpty
+        ? 'บริการช่าง'
+        : categoryName;
+    final status = _statusVisual(job.status);
+    final icon = customerBookingServiceIcon(name);
+    final iconColor = customerBookingServiceColor(name);
+    final shortId = job.bookingId.substring(
+      0,
+      job.bookingId.length < 8 ? job.bookingId.length : 8,
+    );
+
+    return Container(
+      key: const ValueKey('technicianBookingHero'),
+      padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
+      decoration: const BoxDecoration(color: Colors.transparent),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: iconColor, size: 40),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.headingMedium.copyWith(
+                        color: AppColors.customerNavy,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '#${shortId.toUpperCase()}',
+                            key: const ValueKey('technicianBookingShortId'),
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('copyTechnicianBookingId'),
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'คัดลอกรหัสการจอง',
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: job.bookingId),
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                const SnackBar(
+                                  content: Text('คัดลอกรหัสการจองแล้ว'),
+                                ),
+                              );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 19),
+                          color: AppColors.brand,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: status.background,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Text(
+                    status.label,
+                    key: const ValueKey('technicianBookingStatus'),
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: status.foreground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: CustomPaint(
+              key: const ValueKey('technicianBookingCategoryLineArt'),
+              size: const Size(112, 36),
+              painter: _CategoryLinePainter(name),
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _CustomerInformationCard extends StatelessWidget {
+  const _CustomerInformationCard({required this.customerDisplayName});
+
+  final String? customerDisplayName;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = customerDisplayName?.trim();
+    final hasName = name != null && name.isNotEmpty;
+    final displayName = hasName ? name : null;
+    final initials = displayName?.characters.first.toUpperCase();
+    final avatarColor = displayName == null
+        ? AppColors.brand
+        : _customerAvatarColor(displayName);
+
+    return _SurfaceCard(
+      child: Row(
+        children: [
+          Container(
+            key: const ValueKey('technicianBookingCustomerAvatar'),
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: hasName
+                  ? avatarColor.withValues(alpha: .14)
+                  : AppColors.brandSoft,
+              shape: BoxShape.circle,
+            ),
+            child: hasName
+                ? Text(
+                    initials!,
+                    maxLines: 1,
+                    style: AppTextStyles.headingMedium.copyWith(
+                      color: avatarColor,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  )
+                : const Icon(
+                    Icons.person_outline_rounded,
+                    color: AppColors.brand,
+                    size: 30,
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName ?? 'ลูกค้า',
+                  key: const ValueKey('technicianBookingCustomerName'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.headingSmall.copyWith(
+                    color: AppColors.customerNavy,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (hasName)
+                  Text(
+                    'ลูกค้า',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Tooltip(
+            message: 'ระบบแชตยังไม่เปิดให้ใช้งาน',
+            child: IconButton.filled(
+              key: const ValueKey('technicianBookingChatDisabled'),
+              onPressed: null,
+              tooltip: 'ระบบแชตยังไม่เปิดให้ใช้งาน',
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.brandSoft,
+                disabledBackgroundColor: AppColors.brandSoft,
+                disabledForegroundColor: AppColors.brand,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                fixedSize: const Size(48, 48),
+              ),
+              icon: const _ChatDotsIcon(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Color _customerAvatarColor(String name) {
+  const colors = [
+    Color(0xFF6554A4),
+    Color(0xFF167E88),
+    Color(0xFFB05E37),
+    Color(0xFF3F6EA8),
+  ];
+  var seed = 0;
+  for (final rune in name.runes) {
+    seed = (seed * 31 + rune) & 0x7fffffff;
+  }
+  return colors[seed % colors.length];
+}
+
+class _AppointmentCard extends StatelessWidget {
+  const _AppointmentCard({required this.scheduledAt});
+
+  final DateTime scheduledAt;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    child: Row(
+      children: [
+        const _SectionIcon(icon: Icons.calendar_month_rounded),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'วันและเวลานัดหมาย',
+                style: AppTextStyles.headingSmall.copyWith(
+                  color: AppColors.customerNavy,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                formatCustomerBookingDateTime(scheduledAt),
+                key: const ValueKey('technicianBookingAppointment'),
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              if (_relativeAppointmentLabel(scheduledAt) case final label?) ...[
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  key: const ValueKey('technicianBookingAppointmentRelative'),
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.brand,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ChatDotsIcon extends StatelessWidget {
+  const _ChatDotsIcon();
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 28,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        const Icon(Icons.chat_bubble_rounded, size: 28),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 4),
+          child: Icon(Icons.more_horiz_rounded, size: 18, color: Colors.white),
+        ),
+      ],
+    ),
+  );
+}
+
+String? _relativeAppointmentLabel(DateTime scheduledAt) {
+  final appointment = scheduledAt.toLocal();
+  final today = DateTime.now();
+  final appointmentDay = DateTime(
+    appointment.year,
+    appointment.month,
+    appointment.day,
+  );
+  final todayDay = DateTime(today.year, today.month, today.day);
+  final days = appointmentDay.difference(todayDay).inDays;
+  if (days == 0) return 'วันนี้';
+  if (days == 1) return 'พรุ่งนี้';
+  if (days > 1) return 'อีก $days วัน';
+  return null;
+}
+
+class _ProblemDescriptionCard extends StatelessWidget {
+  const _ProblemDescriptionCard({
+    required this.bookingId,
+    required this.description,
+  });
+
+  final String bookingId;
+  final String? description;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    child: Column(
+      key: const ValueKey('technicianBookingProblemCard'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const _SectionIcon(icon: Icons.assignment_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'รายละเอียดปัญหา',
+                style: AppTextStyles.headingSmall.copyWith(
+                  color: AppColors.customerNavy,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (description != null) ...[
+          const SizedBox(height: 12),
+          SelectableText(
+            description!,
+            key: const ValueKey('technicianBookingProblemDescription'),
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: AppColors.textPrimary,
+              height: 1.45,
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        const Divider(height: 1, color: AppColors.border),
+        const SizedBox(height: 12),
+        TechnicianBookingImageGallery(bookingId: bookingId),
+      ],
+    ),
+  );
 }
 
 class _AddressCard extends StatelessWidget {
@@ -338,65 +755,688 @@ class _AddressCard extends StatelessWidget {
   final TechnicianBookingAddress address;
 
   @override
-  Widget build(BuildContext context) => _InfoCard(
-    title: 'Service address',
-    rows: [
-      if (address.label != null) _DetailRow('Label', address.label!),
-      if (address.recipientName != null)
-        _DetailRow('Recipient', address.recipientName!),
-      if (address.phone != null) _DetailRow('Phone', address.phone!),
-      if (address.addressLine != null)
-        _DetailRow('Address', address.addressLine!),
-      if (address.subdistrict != null)
-        _DetailRow('Subdistrict', address.subdistrict!),
-      if (address.district != null) _DetailRow('District', address.district!),
-      if (address.province != null) _DetailRow('Province', address.province!),
-      if (address.postalCode != null)
-        _DetailRow('Postal code', address.postalCode!),
-      if (address.additionalDetails != null)
-        _DetailRow('Additional details', address.additionalDetails!),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final lines = <String>[
+      if (address.addressLine?.trim().isNotEmpty == true)
+        address.addressLine!.trim(),
+      if (address.subdistrict?.trim().isNotEmpty == true)
+        address.subdistrict!.trim(),
+      if (address.district?.trim().isNotEmpty == true) address.district!.trim(),
+      if (address.province?.trim().isNotEmpty == true) address.province!.trim(),
+      if (address.postalCode?.trim().isNotEmpty == true)
+        address.postalCode!.trim(),
+    ];
+
+    return KeyedSubtree(
+      key: const ValueKey('technicianBookingAddress'),
+      child: _SurfaceCard(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionIcon(icon: Icons.location_on_outlined),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'ที่อยู่ให้บริการ',
+                    style: AppTextStyles.headingSmall.copyWith(
+                      color: AppColors.customerNavy,
+                    ),
+                  ),
+                  if (address.label?.trim().isNotEmpty == true)
+                    Text(
+                      address.label!.trim(),
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppColors.customerNavy,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  if (address.recipientName?.trim().isNotEmpty == true)
+                    Text(
+                      address.recipientName!.trim(),
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  if (address.phone?.trim().isNotEmpty == true)
+                    Text(
+                      address.phone!.trim(),
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  if (lines.isNotEmpty)
+                    Text(
+                      lines.join(', '),
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  if (address.additionalDetails?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      address.additionalDetails!.trim(),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.title, required this.rows});
+class _ServiceAreaCard extends StatelessWidget {
+  const _ServiceAreaCard({required this.serviceArea});
 
-  final String title;
-  final List<_DetailRow> rows;
+  final TechnicianServiceArea serviceArea;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
+  Widget build(BuildContext context) {
+    final location = [
+      serviceArea.district,
+      serviceArea.province,
+    ].whereType<String>().where((part) => part.trim().isNotEmpty).join(', ');
+    if (location.isEmpty) return const SizedBox.shrink();
+
+    return _SurfaceCard(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w600),
+          const _SectionIcon(icon: Icons.location_on_outlined),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'พื้นที่ให้บริการ',
+                  key: const ValueKey('technicianBookingServiceAreaTitle'),
+                  style: AppTextStyles.headingSmall.copyWith(
+                    color: AppColors.customerNavy,
+                  ),
+                ),
+                Text(
+                  location,
+                  key: const ValueKey('technicianBookingServiceArea'),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'ที่อยู่โดยละเอียดจะแสดงเมื่อยืนยันนัดหมายแล้ว',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          for (final row in rows) ...[
-            if (row.label case final label?)
-              Text(label, style: Theme.of(context).textTheme.labelMedium),
-            Text(row.value, style: Theme.of(context).textTheme.bodyLarge),
-            const SizedBox(height: 8),
-          ],
         ],
       ),
+    );
+  }
+}
+
+class _ReasonCard extends StatelessWidget {
+  const _ReasonCard({required this.title, required this.message});
+
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => _SurfaceCard(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionIcon(icon: Icons.info_outline_rounded),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: AppTextStyles.headingSmall.copyWith(
+                  color: AppColors.customerNavy,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(message, style: AppTextStyles.bodyMedium),
+            ],
+          ),
+        ),
+      ],
     ),
   );
 }
 
-class _DetailRow {
-  const _DetailRow(this.label, this.value);
-
-  final String? label;
-  final String value;
+String? _reasonMessage(TechnicianJobDetail job) {
+  final code = job.status == TechnicianJobStatus.rejected
+      ? job.rejectionReasonCode
+      : job.cancellationReasonCode;
+  if (code == null || code.trim().isEmpty) return null;
+  return switch (code.trim().toLowerCase()) {
+    'unavailable' => 'ไม่สะดวกรับงานในช่วงเวลาที่เลือก',
+    'not_qualified' => 'งานนี้อยู่นอกขอบเขตความเชี่ยวชาญ',
+    'outside_service_area' => 'พื้นที่ให้บริการอยู่นอกเขตรับงาน',
+    'customer_request' => 'ลูกค้าขอยกเลิกการจอง',
+    'account_deleted' => 'บัญชีลูกค้าถูกลบ',
+    'other' => 'เหตุผลอื่น',
+    _ => 'ไม่สามารถระบุเหตุผลได้',
+  };
 }
+
+class _StickyActions extends StatelessWidget {
+  const _StickyActions({
+    required this.job,
+    required this.submitting,
+    required this.onReject,
+    required this.onStart,
+    required this.onComplete,
+  });
+
+  final TechnicianJobDetail job;
+  final bool submitting;
+  final VoidCallback onReject;
+  final VoidCallback onStart;
+  final VoidCallback onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final buttons = switch (job.status) {
+      TechnicianJobStatus.pending => [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('rejectTechnicianBooking'),
+            onPressed: submitting ? null : onReject,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.error,
+              side: const BorderSide(color: AppColors.error, width: 1.5),
+            ),
+            icon: const Icon(Icons.close_rounded),
+            label: const Text('ปฏิเสธงาน'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            key: ValueKey('acceptTechnicianBooking'),
+            onPressed: null,
+            icon: Icon(Icons.check_rounded),
+            label: Text('รับคำขอ'),
+          ),
+        ),
+      ],
+      TechnicianJobStatus.accepted => [
+        Expanded(
+          child: FilledButton.icon(
+            key: const ValueKey('startTechnicianWork'),
+            onPressed: submitting ? null : onStart,
+            icon: submitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.play_arrow_rounded),
+            label: const Text('เริ่มงาน'),
+          ),
+        ),
+      ],
+      TechnicianJobStatus.inProgress => [
+        Expanded(
+          child: FilledButton.icon(
+            key: const ValueKey('completeTechnicianWork'),
+            onPressed: submitting ? null : onComplete,
+            icon: submitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.task_alt_rounded),
+            label: const Text('เสร็จสิ้นงาน'),
+          ),
+        ),
+      ],
+      TechnicianJobStatus.completed ||
+      TechnicianJobStatus.rejected ||
+      TechnicianJobStatus.cancelled => const <Widget>[],
+    };
+
+    if (buttons.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const ValueKey('technicianBookingStickyActions'),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: const Border(top: BorderSide(color: AppColors.border)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.customerNavy.withValues(alpha: .06),
+            blurRadius: 12,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (job.status == TechnicianJobStatus.pending) ...[
+                const Text(
+                  'ยังไม่สามารถรับคำขอได้ในขณะนี้',
+                  key: ValueKey('pendingBookingQuoteMessage'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 7),
+              ],
+              Row(children: buttons),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SurfaceCard extends StatelessWidget {
+  const _SurfaceCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: AppColors.border.withValues(alpha: .8)),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.customerNavy.withValues(alpha: .055),
+          blurRadius: 12,
+          offset: const Offset(0, 3),
+        ),
+      ],
+    ),
+    child: child,
+  );
+}
+
+class _SectionIcon extends StatelessWidget {
+  const _SectionIcon({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 52,
+    height: 52,
+    decoration: BoxDecoration(
+      color: AppColors.brandSoft,
+      borderRadius: BorderRadius.circular(15),
+    ),
+    child: Icon(icon, color: AppColors.brand, size: 28),
+  );
+}
+
+class _CategoryLinePainter extends CustomPainter {
+  const _CategoryLinePainter(this.categoryName);
+
+  final String categoryName;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = AppColors.brand.withValues(alpha: .5)
+      ..strokeWidth = 2.2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final icon = customerBookingServiceIcon(categoryName);
+    final path = Path();
+
+    if (categoryName.toLowerCase().contains('key') ||
+        categoryName.contains('กุญแจ')) {
+      canvas.drawCircle(
+        Offset(size.width * .28, size.height * .48),
+        size.height * .23,
+        paint,
+      );
+      canvas.drawCircle(
+        Offset(size.width * .28, size.height * .48),
+        size.height * .09,
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .50, size.height * .48),
+        Offset(size.width * .88, size.height * .48),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .75, size.height * .48),
+        Offset(size.width * .75, size.height * .68),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .84, size.height * .48),
+        Offset(size.width * .84, size.height * .62),
+        paint,
+      );
+    } else if (icon == Icons.water_drop_outlined) {
+      // Wall pipe, faucet body, valve stem, and lever form a complete tap.
+      path
+        ..moveTo(size.width * .08, size.height * .88)
+        ..lineTo(size.width * .08, size.height * .57)
+        ..quadraticBezierTo(
+          size.width * .08,
+          size.height * .34,
+          size.width * .28,
+          size.height * .34,
+        )
+        ..lineTo(size.width * .67, size.height * .34)
+        ..quadraticBezierTo(
+          size.width * .82,
+          size.height * .34,
+          size.width * .82,
+          size.height * .52,
+        )
+        ..lineTo(size.width * .82, size.height * .70)
+        ..moveTo(size.width * .42, size.height * .34)
+        ..lineTo(size.width * .42, size.height * .15);
+      canvas.drawPath(path, paint);
+      canvas.drawLine(
+        Offset(size.width * .30, size.height * .15),
+        Offset(size.width * .56, size.height * .15),
+        paint,
+      );
+      canvas.drawCircle(
+        Offset(size.width * .30, size.height * .15),
+        1.7,
+        Paint()..color = AppColors.brand.withValues(alpha: .5),
+      );
+      canvas.drawCircle(
+        Offset(size.width * .56, size.height * .15),
+        1.7,
+        Paint()..color = AppColors.brand.withValues(alpha: .5),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .36,
+            size.height * .25,
+            size.width * .12,
+            size.height * .18,
+          ),
+          const Radius.circular(3),
+        ),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .82, size.height * .55),
+        Offset(size.width * .82, size.height * .68),
+        paint,
+      );
+      final drop = Path()
+        ..moveTo(size.width * .82, size.height * .74)
+        ..cubicTo(
+          size.width * .78,
+          size.height * .81,
+          size.width * .77,
+          size.height * .84,
+          size.width * .82,
+          size.height * .89,
+        )
+        ..cubicTo(
+          size.width * .88,
+          size.height * .85,
+          size.width * .86,
+          size.height * .81,
+          size.width * .82,
+          size.height * .74,
+        );
+      canvas.drawPath(
+        drop,
+        Paint()
+          ..color = AppColors.brand.withValues(alpha: .55)
+          ..style = PaintingStyle.fill,
+      );
+    } else if (icon == Icons.bolt_rounded) {
+      path
+        ..moveTo(size.width * .52, size.height * .16)
+        ..cubicTo(
+          size.width * .39,
+          size.height * .16,
+          size.width * .32,
+          size.height * .28,
+          size.width * .32,
+          size.height * .39,
+        )
+        ..cubicTo(
+          size.width * .32,
+          size.height * .49,
+          size.width * .39,
+          size.height * .54,
+          size.width * .43,
+          size.height * .56,
+        )
+        ..lineTo(size.width * .43, size.height * .64)
+        ..lineTo(size.width * .61, size.height * .64)
+        ..lineTo(size.width * .61, size.height * .56)
+        ..cubicTo(
+          size.width * .68,
+          size.height * .51,
+          size.width * .72,
+          size.height * .45,
+          size.width * .72,
+          size.height * .38,
+        )
+        ..cubicTo(
+          size.width * .72,
+          size.height * .25,
+          size.width * .63,
+          size.height * .16,
+          size.width * .52,
+          size.height * .16,
+        );
+      canvas.drawPath(path, paint);
+      canvas.drawLine(
+        Offset(size.width * .44, size.height * .72),
+        Offset(size.width * .60, size.height * .72),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .46, size.height * .80),
+        Offset(size.width * .58, size.height * .80),
+        paint,
+      );
+      for (final ray in [
+        (
+          Offset(size.width * .20, size.height * .20),
+          Offset(size.width * .13, size.height * .14),
+        ),
+        (
+          Offset(size.width * .82, size.height * .19),
+          Offset(size.width * .89, size.height * .13),
+        ),
+        (
+          Offset(size.width * .18, size.height * .52),
+          Offset(size.width * .10, size.height * .56),
+        ),
+      ]) {
+        canvas.drawLine(ray.$1, ray.$2, paint);
+      }
+    } else if (icon == Icons.ac_unit_rounded) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .14,
+            size.height * .08,
+            size.width * .72,
+            size.height * .48,
+          ),
+          const Radius.circular(7),
+        ),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .22, size.height * .38),
+        Offset(size.width * .78, size.height * .38),
+        paint,
+      );
+      for (var index = 0; index < 3; index++) {
+        final x = size.width * (.34 + index * .16);
+        final breeze = Path()
+          ..moveTo(x, size.height * .66)
+          ..quadraticBezierTo(x - 5, size.height * .76, x, size.height * .88);
+        canvas.drawPath(breeze, paint);
+      }
+    } else if (icon == Icons.chair_outlined) {
+      path
+        ..moveTo(size.width * .22, size.height * .28)
+        ..quadraticBezierTo(
+          size.width * .22,
+          size.height * .18,
+          size.width * .34,
+          size.height * .18,
+        )
+        ..lineTo(size.width * .66, size.height * .18)
+        ..quadraticBezierTo(
+          size.width * .78,
+          size.height * .18,
+          size.width * .78,
+          size.height * .29,
+        )
+        ..lineTo(size.width * .78, size.height * .62)
+        ..lineTo(size.width * .22, size.height * .62)
+        ..close();
+      canvas.drawPath(path, paint);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .13,
+            size.height * .43,
+            size.width * .74,
+            size.height * .28,
+          ),
+          const Radius.circular(7),
+        ),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .22, size.height * .70),
+        Offset(size.width * .19, size.height * .91),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .78, size.height * .70),
+        Offset(size.width * .81, size.height * .91),
+        paint,
+      );
+    } else {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .10,
+            size.height * .25,
+            size.width * .80,
+            size.height * .55,
+          ),
+          const Radius.circular(8),
+        ),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .10, size.height * .46),
+        Offset(size.width * .90, size.height * .46),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .42,
+            size.height * .52,
+            size.width * .16,
+            size.height * .20,
+          ),
+          const Radius.circular(3),
+        ),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .20, size.height * .80),
+        Offset(size.width * .18, size.height * .94),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(size.width * .80, size.height * .80),
+        Offset(size.width * .82, size.height * .94),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CategoryLinePainter oldDelegate) =>
+      oldDelegate.categoryName != categoryName;
+}
+
+class _DetailStatusVisual {
+  const _DetailStatusVisual(this.label, this.background, this.foreground);
+
+  final String label;
+  final Color background;
+  final Color foreground;
+}
+
+_DetailStatusVisual _statusVisual(TechnicianJobStatus status) =>
+    switch (status) {
+      TechnicianJobStatus.pending => const _DetailStatusVisual(
+        'รอตอบกลับ',
+        Color(0xFFFFE9D5),
+        Color(0xFFB45309),
+      ),
+      TechnicianJobStatus.accepted => const _DetailStatusVisual(
+        'ยืนยันนัดหมายแล้ว',
+        Color(0xFFE0F2FE),
+        Color(0xFF0369A1),
+      ),
+      TechnicianJobStatus.inProgress => const _DetailStatusVisual(
+        'กำลังดำเนินการ',
+        Color(0xFFDBEAFE),
+        Color(0xFF1D4ED8),
+      ),
+      TechnicianJobStatus.completed => const _DetailStatusVisual(
+        'เสร็จสิ้น',
+        Color(0xFFDCFCE7),
+        Color(0xFF15803D),
+      ),
+      TechnicianJobStatus.cancelled => const _DetailStatusVisual(
+        'ยกเลิกแล้ว',
+        Color(0xFFF1F5F9),
+        Color(0xFF64748B),
+      ),
+      TechnicianJobStatus.rejected => const _DetailStatusVisual(
+        'ปฏิเสธแล้ว',
+        Color(0xFFFEE2E2),
+        Color(0xFFB91C1C),
+      ),
+    };
 
 class _DetailError extends StatelessWidget {
   const _DetailError({required this.onRetry});
@@ -410,13 +1450,13 @@ class _DetailError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Could not load booking details'),
+          const Text('โหลดรายละเอียดการจองไม่สำเร็จ'),
           const SizedBox(height: 12),
           FilledButton.icon(
             key: const ValueKey('retryTechnicianJobDetail'),
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('ลองอีกครั้ง'),
           ),
         ],
       ),
@@ -431,7 +1471,7 @@ class _JobUnavailable extends StatelessWidget {
   Widget build(BuildContext context) => const Center(
     child: Padding(
       padding: EdgeInsets.all(24),
-      child: Text('This booking is unavailable.'),
+      child: Text('ไม่พบรายการนี้ หรือคุณไม่มีสิทธิ์ดูรายละเอียด'),
     ),
   );
 }
@@ -448,7 +1488,7 @@ class _RejectBookingDialogState extends State<_RejectBookingDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Choose a rejection reason'),
+    title: const Text('เลือกเหตุผลในการปฏิเสธ'),
     content: RadioGroup<TechnicianRejectionReason>(
       groupValue: _selected,
       onChanged: (value) => setState(() => _selected = value),
@@ -460,7 +1500,7 @@ class _RejectBookingDialogState extends State<_RejectBookingDialog> {
               key: ValueKey('technicianRejectReason-${reason.databaseValue}'),
               selected: _selected == reason,
               leading: Radio<TechnicianRejectionReason>(value: reason),
-              title: Text(reason.label),
+              title: Text(_rejectionReasonLabel(reason)),
               onTap: () => setState(() => _selected = reason),
             ),
         ],
@@ -469,15 +1509,23 @@ class _RejectBookingDialogState extends State<_RejectBookingDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: const Text('ยกเลิก'),
       ),
       FilledButton(
         key: const ValueKey('confirmRejectTechnicianBooking'),
         onPressed: _selected == null
             ? null
             : () => Navigator.pop(context, _selected),
-        child: const Text('Reject booking'),
+        child: const Text('ยืนยันปฏิเสธ'),
       ),
     ],
   );
 }
+
+String _rejectionReasonLabel(TechnicianRejectionReason reason) =>
+    switch (reason) {
+      TechnicianRejectionReason.unavailable => 'ไม่สะดวกรับงานในช่วงเวลานี้',
+      TechnicianRejectionReason.notQualified => 'อยู่นอกขอบเขตความเชี่ยวชาญ',
+      TechnicianRejectionReason.outsideServiceArea => 'อยู่นอกพื้นที่ให้บริการ',
+      TechnicianRejectionReason.other => 'อื่น ๆ',
+    };

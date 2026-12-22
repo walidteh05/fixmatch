@@ -55,6 +55,23 @@ class TechnicianBookingAddress {
       );
 }
 
+/// Coarse service location returned only when the RPC authorizes it.
+class TechnicianServiceArea {
+  const TechnicianServiceArea({this.district, this.province});
+
+  final String? district;
+  final String? province;
+
+  bool get hasLocation =>
+      (district?.isNotEmpty ?? false) || (province?.isNotEmpty ?? false);
+
+  factory TechnicianServiceArea.fromJson(Map<String, dynamic> json) =>
+      TechnicianServiceArea(
+        district: _optionalTrimmedString(json, 'district'),
+        province: _optionalTrimmedString(json, 'province'),
+      );
+}
+
 class TechnicianJobDetail {
   const TechnicianJobDetail({
     required this.bookingId,
@@ -71,6 +88,8 @@ class TechnicianJobDetail {
     this.startedAt,
     this.completedAt,
     this.address,
+    this.customerDisplayName,
+    this.serviceArea,
   });
 
   final String bookingId;
@@ -87,12 +106,15 @@ class TechnicianJobDetail {
   final DateTime? startedAt;
   final DateTime? completedAt;
   final TechnicianBookingAddress? address;
+  final String? customerDisplayName;
+  final TechnicianServiceArea? serviceArea;
 
   factory TechnicianJobDetail.fromJson(Map<String, dynamic> json) {
     final addressJson = json['address'];
     if (addressJson != null && addressJson is! Map<String, dynamic>) {
       throw const FormatException('Invalid booking address payload.');
     }
+    final serviceAreaJson = json['service_area'];
 
     return TechnicianJobDetail(
       bookingId: _requiredString(json, 'booking_id'),
@@ -113,6 +135,15 @@ class TechnicianJobDetail {
           : TechnicianBookingAddress.fromJson(
               addressJson as Map<String, dynamic>,
             ),
+      customerDisplayName: _optionalTrimmedString(
+        json,
+        'customer_display_name',
+      ),
+      serviceArea: serviceAreaJson is Map
+          ? TechnicianServiceArea.fromJson(
+              Map<String, dynamic>.from(serviceAreaJson),
+            )
+          : null,
     );
   }
 }
@@ -130,6 +161,13 @@ String? _optionalString(Map<String, dynamic> json, String key) {
   if (value == null) return null;
   if (value is String) return value;
   throw FormatException('Booking field $key is invalid.');
+}
+
+String? _optionalTrimmedString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }
 
 DateTime _requiredDate(Map<String, dynamic> json, String key) {

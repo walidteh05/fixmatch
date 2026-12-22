@@ -63,7 +63,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(TechnicianJobDetailScreen), findsOneWidget);
-    expect(find.text(_bookingId), findsOneWidget);
+    expect(find.text('#${_bookingId.substring(0, 8)}'), findsOneWidget);
+    expect(repository.lastDetailBookingId, _bookingId);
     expect(guardChecks, greaterThanOrEqualTo(2));
   });
 
@@ -89,6 +90,8 @@ void main() {
 }
 
 class _NavigationRepository implements TechnicianJobRepository {
+  String? lastDetailBookingId;
+
   @override
   Future<List<TechnicianJob>> load({
     required String technicianProfileId,
@@ -105,13 +108,18 @@ class _NavigationRepository implements TechnicianJobRepository {
 
   @override
   Future<TechnicianJobDetail?> loadDetail({required String bookingId}) async =>
-      TechnicianJobDetail(
-        bookingId: bookingId,
-        serviceCategoryId: _categoryId,
-        scheduledAt: DateTime.utc(2026, 12, 10, 10),
-        status: TechnicianJobStatus.pending,
-        statusUpdatedAt: DateTime.utc(2026, 12, 8, 10),
-      );
+      _loadDetail(bookingId);
+
+  Future<TechnicianJobDetail> _loadDetail(String bookingId) async {
+    lastDetailBookingId = bookingId;
+    return TechnicianJobDetail(
+      bookingId: bookingId,
+      serviceCategoryId: _categoryId,
+      scheduledAt: DateTime.utc(2026, 12, 10, 10),
+      status: TechnicianJobStatus.pending,
+      statusUpdatedAt: DateTime.utc(2026, 12, 8, 10),
+    );
+  }
 
   @override
   Future<TechnicianBookingTransition> transition({
