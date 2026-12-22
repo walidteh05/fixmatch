@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +19,9 @@ class CustomerBookingReviewArguments {
     required this.scheduledAt,
     required this.problemDescription,
     this.problemImages = const [],
+    this.bookingCreated,
+    this.uploadProgress,
+    this.onBack,
     required this.onConfirm,
   });
 
@@ -27,6 +31,9 @@ class CustomerBookingReviewArguments {
   final DateTime scheduledAt;
   final String problemDescription;
   final List<XFile> problemImages;
+  final ValueListenable<bool>? bookingCreated;
+  final ValueListenable<String?>? uploadProgress;
+  final VoidCallback? onBack;
   final Future<String?> Function() onConfirm;
 }
 
@@ -43,6 +50,7 @@ class CustomerBookingReviewScreen extends StatefulWidget {
 class _CustomerBookingReviewScreenState
     extends State<CustomerBookingReviewScreen> {
   bool _submitting = false;
+  bool _bookingCreated = false;
   String? _error;
 
   Future<void> _confirm() async {
@@ -50,19 +58,51 @@ class _CustomerBookingReviewScreenState
     setState(() {
       _submitting = true;
       _error = null;
+      _bookingCreated = widget.review?.bookingCreated?.value ?? false;
     });
     try {
       final error = await widget.review!.onConfirm();
-      if (mounted && error != null) setState(() => _error = error);
+      if (mounted) {
+        setState(() {
+          _error = error;
+          _bookingCreated = widget.review?.bookingCreated?.value ?? false;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error =
-              'ส่งคำขอจองไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
+          _bookingCreated = widget.review?.bookingCreated?.value ?? false;
+          _error = _bookingCreated
+              ? 'สร้างการจองสำเร็จแล้ว แต่ส่งรูปไม่ครบ กรุณาลองส่งรูปที่เหลืออีกครั้ง'
+              : 'ส่งคำขอจองไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
         });
       }
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _bookingCreated = widget.review?.bookingCreated?.value ?? false;
+        });
+      }
+    }
+  }
+
+  void _handleBack() {
+    if (_submitting || _bookingCreated) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('สร้างการจองแล้ว กรุณาส่งรูปให้ครบก่อนออกจากหน้านี้'),
+          ),
+        );
+      return;
+    }
+    final onBack = widget.review?.onBack;
+    if (onBack != null) {
+      onBack();
+    } else {
+      context.pop();
     }
   }
 
@@ -91,144 +131,162 @@ class _CustomerBookingReviewScreenState
       TimeOfDay.fromDateTime(localDate),
     );
 
-    return Scaffold(
-      backgroundColor: AppColors.customerBackground,
-      appBar: _ReviewAppBar(onBack: () => context.pop()),
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
-                      child: BookingProgressStepper(activeStep: 1),
-                    ),
-                    const _SummaryBanner(),
-                    const SizedBox(height: 16),
-                    _ReviewCard(
-                      icon: Icons.home_repair_service_outlined,
-                      title: 'ประเภทบริการ',
-                      illustration: _CategoryIllustration(
-                        slug: review.category.slug,
+    return PopScope(
+      canPop: !_submitting && !_bookingCreated,
+      child: Scaffold(
+        backgroundColor: AppColors.customerBackground,
+        appBar: _ReviewAppBar(onBack: _handleBack),
+        body: SafeArea(
+          bottom: false,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
+                        child: BookingProgressStepper(activeStep: 1),
                       ),
-                      child: Text(review.category.name, style: _valueStyle),
-                    ),
-                    const SizedBox(height: 12),
-                    _ReviewCard(
-                      icon: Icons.article_outlined,
-                      title: 'รายละเอียดปัญหา',
-                      child: Text(
-                        review.problemDescription,
-                        style: _valueStyle,
+                      const _SummaryBanner(),
+                      if (review.uploadProgress != null) ...[
+                        const SizedBox(height: 12),
+                        ValueListenableBuilder<String?>(
+                          valueListenable: review.uploadProgress!,
+                          builder: (context, progress, _) => progress == null
+                              ? const SizedBox.shrink()
+                              : _UploadProgressNotice(message: progress),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      _ReviewCard(
+                        icon: Icons.home_repair_service_outlined,
+                        title: 'ประเภทบริการ',
+                        illustration: _CategoryIllustration(
+                          slug: review.category.slug,
+                        ),
+                        child: Text(review.category.name, style: _valueStyle),
                       ),
-                    ),
-                    if (review.problemImages.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      _ReviewImageSection(images: review.problemImages),
-                    ],
-                    const SizedBox(height: 12),
-                    _ReviewCard(
-                      icon: Icons.location_on_outlined,
-                      title: 'ที่อยู่ให้บริการ',
-                      illustration: const Icon(
-                        Icons.home_rounded,
-                        size: 48,
-                        color: Color(0xFF4C95D9),
+                      _ReviewCard(
+                        icon: Icons.article_outlined,
+                        title: 'รายละเอียดปัญหา',
+                        child: Text(
+                          review.problemDescription,
+                          style: _valueStyle,
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(review.address.label, style: _valueStyle),
-                          const SizedBox(height: 3),
-                          Text(
-                            _formatAddress(review.address),
-                            style: _secondaryStyle,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _ReviewCard(
-                      icon: Icons.calendar_month_outlined,
-                      title: 'วันและเวลานัดหมาย',
-                      illustration: const Icon(
-                        Icons.event_available_rounded,
-                        size: 48,
-                        color: Color(0xFF4C95D9),
-                      ),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _AppointmentChip(
-                            icon: Icons.calendar_today_outlined,
-                            label: date,
-                          ),
-                          _AppointmentChip(
-                            icon: Icons.access_time_rounded,
-                            label: time,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const _InformationNotice(),
-                    if (_error != null) ...[
+                      if (review.problemImages.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _ReviewImageSection(images: review.problemImages),
+                      ],
                       const SizedBox(height: 12),
-                      _ErrorNotice(message: _error!),
+                      _ReviewCard(
+                        icon: Icons.location_on_outlined,
+                        title: 'ที่อยู่ให้บริการ',
+                        illustration: const Icon(
+                          Icons.home_rounded,
+                          size: 48,
+                          color: Color(0xFF4C95D9),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(review.address.label, style: _valueStyle),
+                            const SizedBox(height: 3),
+                            Text(
+                              _formatAddress(review.address),
+                              style: _secondaryStyle,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ReviewCard(
+                        icon: Icons.calendar_month_outlined,
+                        title: 'วันและเวลานัดหมาย',
+                        illustration: const Icon(
+                          Icons.event_available_rounded,
+                          size: 48,
+                          color: Color(0xFF4C95D9),
+                        ),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _AppointmentChip(
+                              icon: Icons.calendar_today_outlined,
+                              label: date,
+                            ),
+                            _AppointmentChip(
+                              icon: Icons.access_time_rounded,
+                              label: time,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const _InformationNotice(),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        _ErrorNotice(message: _error!),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          height: 86,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            border: Border(top: BorderSide(color: AppColors.border)),
+            ],
           ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: SizedBox(
-                height: 62,
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: const ValueKey('confirmBookingButton'),
-                  onPressed: _submitting ? null : _confirm,
-                  icon: _submitting
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.event_available_rounded),
-                  label: Text(
-                    _submitting ? 'กำลังส่งคำขอ…' : 'ยืนยันการจอง',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            height: 86,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SizedBox(
+                  height: 62,
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const ValueKey('confirmBookingButton'),
+                    onPressed: _submitting ? null : _confirm,
+                    icon: _submitting
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.event_available_rounded),
+                    label: Text(
+                      _submitting
+                          ? (_bookingCreated
+                                ? 'กำลังอัปโหลดรูปภาพ…'
+                                : 'กำลังสร้างการจอง…')
+                          : (_bookingCreated
+                                ? 'ส่งรูปที่เหลืออีกครั้ง'
+                                : 'ยืนยันการจอง'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF123F83),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF123F83),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
                     ),
                   ),
                 ),
@@ -433,20 +491,33 @@ class _ReviewImageSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        // TODO(Step 4.2): remove this notice after image Storage upload is live.
-        Container(
-          key: const ValueKey('bookingImageTemporaryNotice'),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: AppColors.brandSoft,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Text(
-            'เวอร์ชันทดสอบนี้แสดงตัวอย่างรูปภาพเท่านั้น\nรูปภาพยังไม่ถูกส่งให้ช่าง',
-            style: _secondaryStyle,
-          ),
+      ],
+    ),
+  );
+}
+
+class _UploadProgressNotice extends StatelessWidget {
+  const _UploadProgressNotice({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('bookingImageUploadProgress'),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.brandSoft,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Row(
+      children: [
+        const SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
         ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(message, style: _secondaryStyle)),
       ],
     ),
   );

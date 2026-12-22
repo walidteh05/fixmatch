@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
+
 class BookingServiceCategory {
   const BookingServiceCategory({
     required this.id,
@@ -20,6 +24,26 @@ class BookingServiceCategory {
     }
     return BookingServiceCategory(id: id, name: name, slug: slug);
   }
+}
+
+class PreparedBookingImage {
+  const PreparedBookingImage({
+    required this.id,
+    required this.imageOrder,
+    required this.file,
+    required this.bytes,
+    required this.contentType,
+    required this.extension,
+  });
+
+  final String id;
+  final int imageOrder;
+  final XFile file;
+  final Uint8List bytes;
+  final String contentType;
+  final String extension;
+
+  String objectPath(String bookingId) => '$bookingId/$id.$extension';
 }
 
 class CreateBookingRequest {

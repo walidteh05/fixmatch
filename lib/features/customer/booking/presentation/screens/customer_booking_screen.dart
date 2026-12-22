@@ -14,6 +14,7 @@ import '../../../../auth/application/auth_providers.dart';
 import '../../../application/customer_address_providers.dart';
 import '../../../data/customer_address_repository.dart';
 import '../../application/customer_booking_providers.dart';
+import '../../data/customer_booking_image_repository.dart';
 import '../../domain/booking_models.dart';
 import '../widgets/booking_progress_stepper.dart';
 import '../widgets/booking_section_card.dart';
@@ -48,6 +49,10 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
   bool _choosingImages = false;
   bool _imagePickerFlowOpen = false;
   final List<XFile> _problemImages = [];
+  List<PreparedBookingImage>? _preparedImages;
+  String? _createdBookingId;
+  final ValueNotifier<bool> _bookingCreated = ValueNotifier(false);
+  final ValueNotifier<String?> _uploadProgress = ValueNotifier(null);
   String? _submitError;
 
   CustomerBookingImagePicker get _imagePicker =>
@@ -63,6 +68,8 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
   @override
   void dispose() {
     _problemController.dispose();
+    _bookingCreated.dispose();
+    _uploadProgress.dispose();
     super.dispose();
   }
 
@@ -142,18 +149,25 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
       _submitError = null;
     });
     if (!_isValid) return;
-    context.pushNamed<void>(
-      AppRoute.customerBookingReview,
-      extra: CustomerBookingReviewArguments(
-        technicianName: widget.technicianName,
-        category: _selectedCategory!,
-        address: _selectedAddress!,
-        scheduledAt: _scheduledAt!,
-        problemDescription: _problemController.text.trim(),
-        problemImages: List.unmodifiable(_problemImages),
-        onConfirm: _submitBooking,
-      ),
+    final review = CustomerBookingReviewArguments(
+      technicianName: widget.technicianName,
+      category: _selectedCategory!,
+      address: _selectedAddress!,
+      scheduledAt: _scheduledAt!,
+      problemDescription: _problemController.text.trim(),
+      problemImages: List.unmodifiable(_problemImages),
+      bookingCreated: _bookingCreated,
+      uploadProgress: _uploadProgress,
+      onBack: _returnFromReview,
+      onConfirm: _submitBooking,
     );
+    context.pushNamed<void>(AppRoute.customerBookingReview, extra: review);
+  }
+
+  void _returnFromReview() {
+    if (_createdBookingId != null || _submitting) return;
+    _preparedImages = null;
+    context.pop();
   }
 
   Future<void> _addProblemImages() async {
@@ -280,23 +294,67 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
     if (_submitting || !_isValid) return 'กรุณาตรวจสอบข้อมูลการจองอีกครั้ง';
     final user = ref.read(currentUserProvider);
     if (user == null) {
-      return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง';
+      return _createdBookingId == null
+          ? 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'
+          : 'สร้างการจองแล้ว แต่ส่งรูปต่อไม่ได้เนื่องจากเซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
     }
     setState(() {
       _submitting = true;
       _submitError = null;
     });
     try {
-      final request = CreateBookingRequest(
-        technicianProfileId: widget.technicianProfileId,
-        serviceCategoryId: _selectedCategory!.id,
-        addressId: _selectedAddress!.id,
-        scheduledAt: _scheduledAt!,
-        problemDescription: _problemController.text.trim(),
-      );
-      final bookingId = await ref
-          .read(customerBookingRepositoryProvider)
-          .createBooking(request);
+      if (_problemImages.isNotEmpty) {
+        final preparedMatchesCurrentFiles =
+            _preparedImages != null &&
+            _preparedImages!.length == _problemImages.length &&
+            List.generate(
+              _problemImages.length,
+              (index) => identical(
+                _preparedImages![index].file,
+                _problemImages[index],
+              ),
+            ).every((matches) => matches);
+        if (!preparedMatchesCurrentFiles) {
+          _uploadProgress.value = 'กำลังตรวจสอบรูปภาพ…';
+          _preparedImages = await ref
+              .read(customerBookingImageRepositoryProvider)
+              .prepareImages(List.unmodifiable(_problemImages));
+        }
+      } else {
+        _preparedImages = const [];
+      }
+
+      var bookingId = _createdBookingId;
+      if (bookingId == null) {
+        _uploadProgress.value = 'กำลังสร้างการจอง…';
+        final request = CreateBookingRequest(
+          technicianProfileId: widget.technicianProfileId,
+          serviceCategoryId: _selectedCategory!.id,
+          addressId: _selectedAddress!.id,
+          scheduledAt: _scheduledAt!,
+          problemDescription: _problemController.text.trim(),
+        );
+        bookingId = await ref
+            .read(customerBookingRepositoryProvider)
+            .createBooking(request);
+        _createdBookingId = bookingId;
+        _bookingCreated.value = true;
+      }
+
+      final preparedImages = _preparedImages!;
+      if (preparedImages.isNotEmpty) {
+        _uploadProgress.value = 'กำลังอัปโหลดรูปภาพ 0/${preparedImages.length}';
+        await ref
+            .read(customerBookingImageRepositoryProvider)
+            .uploadImages(
+              bookingId: bookingId,
+              images: preparedImages,
+              onProgress: (completed, total) {
+                _uploadProgress.value = 'กำลังอัปโหลดรูปภาพ $completed/$total';
+              },
+            );
+      }
+
       if (!mounted) return null;
       context.goNamed(
         AppRoute.customerBookingConfirmation,
@@ -309,7 +367,27 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
         ),
       );
       return null;
+    } on BookingImageValidationException catch (error) {
+      _uploadProgress.value = null;
+      return error.message;
+    } on BookingImageUploadException catch (error) {
+      _uploadProgress.value = null;
+      debugPrint(
+        '[CustomerBookingImages] ${error.stage} failed for image '
+        '${error.imageOrder}: ${error.cause.runtimeType}',
+      );
+      return 'สร้างการจองสำเร็จแล้ว แต่ส่งรูปที่ ${error.imageOrder} ไม่สำเร็จ '
+          'กรุณาตรวจสอบการเชื่อมต่อแล้วกดส่งรูปที่เหลืออีกครั้ง';
     } on PostgrestException catch (error) {
+      _uploadProgress.value = null;
+      if (_createdBookingId != null) {
+        debugPrint(
+          '[CustomerBookingImages] retry blocked by database error '
+          '(code=${error.code})',
+        );
+        return 'สร้างการจองสำเร็จแล้ว แต่บันทึกข้อมูลรูปไม่สำเร็จ '
+            'กรุณาลองส่งรูปอีกครั้ง';
+      }
       if (!mounted) return null;
       setState(() {
         _submitError = error.code == 'PGRST202'
@@ -317,7 +395,15 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
             : 'We could not create your booking. Check your connection and try again.';
       });
       return _submitError;
-    } catch (_) {
+    } catch (error) {
+      _uploadProgress.value = null;
+      if (_createdBookingId != null) {
+        debugPrint(
+          '[CustomerBookingImages] retry failed: ${error.runtimeType}',
+        );
+        return 'สร้างการจองสำเร็จแล้ว แต่ส่งรูปไม่ครบ '
+            'กรุณาตรวจสอบการเชื่อมต่อแล้วกดส่งรูปที่เหลืออีกครั้ง';
+      }
       if (!mounted) return null;
       setState(() {
         _submitError =
@@ -325,7 +411,10 @@ class _CustomerBookingScreenState extends ConsumerState<CustomerBookingScreen> {
       });
       return _submitError;
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        _uploadProgress.value = null;
+        setState(() => _submitting = false);
+      }
     }
   }
 

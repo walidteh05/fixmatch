@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/customer/application/customer_address_providers.dart';
 import 'package:fixmatch/features/customer/booking/application/customer_booking_providers.dart';
 import 'package:fixmatch/features/customer/booking/data/customer_booking_repository.dart';
+import 'package:fixmatch/features/customer/booking/data/customer_booking_image_repository.dart';
 import 'package:fixmatch/features/customer/booking/domain/booking_models.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
 import 'package:fixmatch/features/customer/booking/presentation/screens/customer_booking_screen.dart';
@@ -72,6 +75,58 @@ void main() {
       'p_problem_description': 'leaking tap',
     });
   });
+
+  test(
+    'uploads JPEG, PNG and WebP with the required object extensions',
+    () async {
+      final dataSource = _FakeBookingImageDataSource();
+      final images = await CustomerBookingImageRepository(dataSource)
+          .prepareImages([
+            _testImage(
+              'tap.jpg',
+              mimeType: 'image/jpeg',
+              bytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0x00]),
+            ),
+            _testImage('pipe.png'),
+            _testImage(
+              'valve.webp',
+              mimeType: 'image/webp',
+              bytes: Uint8List.fromList([
+                0x52,
+                0x49,
+                0x46,
+                0x46,
+                0x00,
+                0x00,
+                0x00,
+                0x00,
+                0x57,
+                0x45,
+                0x42,
+                0x50,
+              ]),
+            ),
+          ]);
+
+      await CustomerBookingImageRepository(dataSource)
+          .uploadImages(bookingId: 'booking-id', images: images);
+
+      final paths = dataSource.reservations.values
+          .map((row) => row['object_path'] as String)
+          .toList();
+      expect(paths, hasLength(3));
+      expect(
+        paths,
+        everyElement(
+          matches(RegExp(r'^booking-id/[0-9a-f-]+\.(jpg|png|webp)$')),
+        ),
+      );
+      expect(paths.any((path) => path.endsWith('.jpg')), isTrue);
+      expect(paths.any((path) => path.endsWith('.png')), isTrue);
+      expect(paths.any((path) => path.endsWith('.webp')), isTrue);
+      expect(dataSource.reservations.values, hasLength(3));
+    },
+  );
 
   testWidgets('shows validation errors and does not submit incomplete input', (
     tester,
@@ -248,9 +303,8 @@ void main() {
     expect(find.text('รูปภาพประกอบ (1 รูป)'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('bookingImageTemporaryNotice')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.textContaining('รูปภาพยังไม่ถูกส่งให้ช่าง'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('reviewBookingBackButton')));
     await tester.pumpAndSettle();
     await _scrollToBookingAttachment(tester);
@@ -288,6 +342,280 @@ void main() {
       repository.lastRequest?.problemDescription,
       'The kitchen light is not working.',
     );
+  });
+
+  testWidgets('uploads one and five images after creating one booking', (
+    tester,
+  ) async {
+    for (final imageCount in [1, 5]) {
+      _useStandardViewport(tester);
+      final repository = _FakeBookingRepository();
+      final imageDataSource = _FakeBookingImageDataSource();
+      final router = _router(
+        imagePicker: _FakeCustomerBookingImagePicker(_testImages(imageCount)),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(repository, router, imageDataSource: imageDataSource),
+      );
+      await tester.pumpAndSettle();
+
+      await _attachPickedImages(tester);
+      await _fillAndOpenReview(tester);
+      await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Booking request sent'), findsOneWidget);
+      expect(repository.createCalls, 1, reason: '$imageCount images');
+      expect(imageDataSource.reservations, hasLength(imageCount));
+      expect(imageDataSource.objects, hasLength(imageCount));
+      for (final row in imageDataSource.reservations.values) {
+        expect(row['booking_id'], 'booking-result-1');
+        expect(row['upload_status'], 'uploaded');
+        expect(
+          row['object_path'],
+          matches(RegExp(r'^booking-result-1/[0-9a-f-]+\.png$')),
+        );
+      }
+    }
+  });
+
+  testWidgets('rejects oversized and unsupported images before booking', (
+    tester,
+  ) async {
+    final invalidFiles = [
+      _testImage('too-large.png', bytes: _largePngBytes()),
+      _testImage(
+        'unsupported.gif',
+        mimeType: 'image/gif',
+        bytes: Uint8List.fromList('GIF89a'.codeUnits),
+      ),
+    ];
+
+    for (var index = 0; index < invalidFiles.length; index++) {
+      _useStandardViewport(tester);
+      final repository = _FakeBookingRepository();
+      final router = _router(
+        imagePicker: _FakeCustomerBookingImagePicker([invalidFiles[index]]),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_app(repository, router));
+      await tester.pumpAndSettle();
+      await _attachPickedImages(tester);
+      await _fillAndOpenReview(tester);
+
+      await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+      await tester.pumpAndSettle();
+
+      expect(repository.createCalls, 0, reason: 'invalid image $index');
+      expect(
+        find.textContaining(index == 0 ? 'เกิน 5 MB' : 'ไม่รองรับ'),
+        findsOneWidget,
+      );
+      expect(find.byType(CustomerBookingReviewScreen), findsOneWidget);
+    }
+  });
+
+  testWidgets('reservation failure retries without creating another booking', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final repository = _FakeBookingRepository();
+    final imageDataSource = _FakeBookingImageDataSource()
+      ..failReserveOrders.add(1);
+    final router = _router(
+      imagePicker: _FakeCustomerBookingImagePicker(_testImages(2)),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(repository, router, imageDataSource: imageDataSource),
+    );
+    await tester.pumpAndSettle();
+    await _attachPickedImages(tester);
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+    expect(repository.createCalls, 1);
+    expect(find.textContaining('สร้างการจองสำเร็จแล้ว'), findsOneWidget);
+    expect(find.text('ส่งรูปที่เหลืออีกครั้ง'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createCalls, 1);
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(imageDataSource.reservations, hasLength(2));
+    expect(imageDataSource.objects, hasLength(2));
+  });
+
+  testWidgets('partial upload retries only unfinished image paths', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final repository = _FakeBookingRepository();
+    final imageDataSource = _FakeBookingImageDataSource()
+      ..failUploadOrders.add(3);
+    final router = _router(
+      imagePicker: _FakeCustomerBookingImagePicker(_testImages(5)),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(repository, router, imageDataSource: imageDataSource),
+    );
+    await tester.pumpAndSettle();
+    await _attachPickedImages(tester);
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+    expect(repository.createCalls, 1);
+    expect(find.textContaining('รูปที่ 3 ไม่สำเร็จ'), findsOneWidget);
+    final initialReservations = Map<String, Map<String, dynamic>>.from(
+      imageDataSource.reservations,
+    );
+    final initialUploads = List<String>.from(imageDataSource.uploadPaths);
+    expect(initialReservations, hasLength(3));
+    expect(initialUploads, hasLength(3));
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createCalls, 1);
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(imageDataSource.reservations, hasLength(5));
+    expect(imageDataSource.uploadPaths, hasLength(6));
+    for (final entry in initialReservations.entries) {
+      expect(
+        imageDataSource.reservations[entry.key]!['object_path'],
+        entry.value['object_path'],
+      );
+    }
+    expect(imageDataSource.objects, hasLength(5));
+  });
+
+  testWidgets(
+    'retries after upload response FormatException using existing object',
+    (tester) async {
+      _useStandardViewport(tester);
+      final repository = _FakeBookingRepository();
+      final imageDataSource = _FakeBookingImageDataSource()
+        ..failUploadAfterWriteOrders.add(1);
+      final router = _router(
+        imagePicker: _FakeCustomerBookingImagePicker(_testImages(2)),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(repository, router, imageDataSource: imageDataSource),
+      );
+      await tester.pumpAndSettle();
+      await _attachPickedImages(tester);
+      await _fillAndOpenReview(tester);
+
+      await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+      await tester.pumpAndSettle();
+      expect(repository.createCalls, 1);
+      expect(imageDataSource.reservations, hasLength(1));
+      expect(imageDataSource.objects, hasLength(1));
+      expect(imageDataSource.uploadPaths, hasLength(1));
+      expect(
+        imageDataSource.reservations.values.single['upload_status'],
+        'pending',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+      await tester.pumpAndSettle();
+
+      expect(repository.createCalls, 1);
+      expect(find.text('Booking request sent'), findsOneWidget);
+      expect(imageDataSource.reservations, hasLength(2));
+      expect(imageDataSource.objects, hasLength(2));
+      expect(imageDataSource.uploadPaths, hasLength(2));
+      expect(
+        imageDataSource.reservations.values.every(
+          (row) => row['upload_status'] == 'uploaded',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('metadata update retry reuses existing uploaded object', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final repository = _FakeBookingRepository();
+    final imageDataSource = _FakeBookingImageDataSource()
+      ..failMarkOrders.add(1);
+    final router = _router(
+      imagePicker: _FakeCustomerBookingImagePicker(_testImages(1)),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(repository, router, imageDataSource: imageDataSource),
+    );
+    await tester.pumpAndSettle();
+    await _attachPickedImages(tester);
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+    expect(repository.createCalls, 1);
+    expect(find.textContaining('ส่งรูปที่ 1 ไม่สำเร็จ'), findsOneWidget);
+    expect(imageDataSource.uploadPaths, hasLength(1));
+    expect(
+      imageDataSource.reservations.values.single['upload_status'],
+      'pending',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pumpAndSettle();
+
+    expect(repository.createCalls, 1);
+    expect(find.text('Booking request sent'), findsOneWidget);
+    expect(imageDataSource.uploadPaths, hasLength(1));
+    expect(
+      imageDataSource.reservations.values.single['upload_status'],
+      'uploaded',
+    );
+  });
+
+  testWidgets('shows upload progress and blocks duplicate submission', (
+    tester,
+  ) async {
+    _useStandardViewport(tester);
+    final repository = _FakeBookingRepository();
+    final imageDataSource = _FakeBookingImageDataSource()
+      ..uploadGate = Completer<void>();
+    final router = _router(
+      imagePicker: _FakeCustomerBookingImagePicker(_testImages(1)),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(repository, router, imageDataSource: imageDataSource),
+    );
+    await tester.pumpAndSettle();
+    await _attachPickedImages(tester);
+    await _fillAndOpenReview(tester);
+
+    await tester.tap(find.byKey(const ValueKey('confirmBookingButton')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(repository.createCalls, 1);
+    expect(find.text('กำลังอัปโหลดรูปภาพ 0/1'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('confirmBookingButton')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    imageDataSource.uploadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.createCalls, 1);
+    expect(find.text('Booking request sent'), findsOneWidget);
   });
 
   testWidgets('back from review keeps the entered form values', (tester) async {
@@ -496,22 +824,30 @@ void _useStandardViewport(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Widget _app(_FakeBookingRepository repository, GoRouter router) =>
-    ProviderScope(
-      overrides: [
-        currentUserProvider.overrideWithValue(_user),
-        customerBookingRepositoryProvider.overrideWithValue(repository),
-        technicianBookingCategoriesProvider.overrideWith(
-          (ref, technicianId) async =>
-              technicianId == _technicianId ? const [_category] : const [],
-        ),
-        customerAddressesProvider.overrideWith(
-          (ref, userId) async =>
-              userId == _customerId ? const [_address] : const [],
-        ),
-      ],
-      child: MaterialApp.router(routerConfig: router),
-    );
+Widget _app(
+  _FakeBookingRepository repository,
+  GoRouter router, {
+  BookingImageDataSource? imageDataSource,
+}) => ProviderScope(
+  overrides: [
+    currentUserProvider.overrideWithValue(_user),
+    customerBookingRepositoryProvider.overrideWithValue(repository),
+    customerBookingImageRepositoryProvider.overrideWithValue(
+      CustomerBookingImageRepository(
+        imageDataSource ?? _FakeBookingImageDataSource(),
+      ),
+    ),
+    technicianBookingCategoriesProvider.overrideWith(
+      (ref, technicianId) async =>
+          technicianId == _technicianId ? const [_category] : const [],
+    ),
+    customerAddressesProvider.overrideWith(
+      (ref, userId) async =>
+          userId == _customerId ? const [_address] : const [],
+    ),
+  ],
+  child: MaterialApp.router(routerConfig: router),
+);
 
 GoRouter _router({CustomerBookingImagePicker? imagePicker}) => GoRouter(
   initialLocation: '/',
@@ -542,7 +878,34 @@ GoRouter _router({CustomerBookingImagePicker? imagePicker}) => GoRouter(
 );
 
 List<XFile> _testImages(int count) =>
-    List.generate(count, (index) => XFile('C:\\test-images\\image-$index.png'));
+    List.generate(count, (index) => _testImage('image-$index.png'));
+
+XFile _testImage(
+  String name, {
+  String mimeType = 'image/png',
+  Uint8List? bytes,
+}) => XFile.fromData(
+  bytes ?? _pngBytes(),
+  path: 'C:\\test-images\\$name',
+  name: name,
+  mimeType: mimeType,
+);
+
+Uint8List _pngBytes({int size = 16}) {
+  final bytes = Uint8List(size);
+  bytes.setRange(0, 8, const [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return bytes;
+}
+
+Uint8List _largePngBytes() => _pngBytes(size: 5 * 1024 * 1024 + 1);
+
+Future<void> _attachPickedImages(WidgetTester tester) async {
+  await _scrollToBookingAttachment(tester);
+  await tester.tap(find.byKey(const ValueKey('addBookingImageButton')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('pickBookingGalleryButton')));
+  await tester.pumpAndSettle();
+}
 
 class _FakeCustomerBookingImagePicker implements CustomerBookingImagePicker {
   _FakeCustomerBookingImagePicker(this.images);
@@ -586,5 +949,73 @@ class _FakeBookingRepository implements CustomerBookingRepository {
       throw error;
     }
     return 'booking-result-1';
+  }
+}
+
+class _FakeBookingImageDataSource implements BookingImageDataSource {
+  final reservations = <String, Map<String, dynamic>>{};
+  final objects = <String, Uint8List>{};
+  final uploadPaths = <String>[];
+  final failReserveOrders = <int>{};
+  final failUploadOrders = <int>{};
+  final failUploadAfterWriteOrders = <int>{};
+  final failMarkOrders = <int>{};
+  Completer<void>? uploadGate;
+
+  @override
+  Future<Map<String, dynamic>?> loadReservation(String imageId) async {
+    final row = reservations[imageId];
+    return row == null ? null : Map<String, dynamic>.from(row);
+  }
+
+  @override
+  Future<void> reserve(Map<String, dynamic> values) async {
+    final imageOrder = values['image_order'] as int;
+    if (failReserveOrders.remove(imageOrder)) {
+      throw StateError('fake reservation failure');
+    }
+    reservations[values['id'] as String] = Map<String, dynamic>.from(values);
+  }
+
+  @override
+  Future<bool> objectExists(String path) async => objects.containsKey(path);
+
+  @override
+  Future<void> uploadObject(
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    uploadPaths.add(path);
+    final reservation = reservations.values.firstWhere(
+      (row) => row['object_path'] == path,
+    );
+    final imageOrder = reservation['image_order'] as int;
+    if (failUploadOrders.remove(imageOrder)) {
+      throw StateError('fake upload failure');
+    }
+    await uploadGate?.future;
+    objects[path] = Uint8List.fromList(bytes);
+    if (failUploadAfterWriteOrders.remove(imageOrder)) {
+      throw const FormatException('fake response parse failure', 1);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> markUploaded({
+    required String imageId,
+    required String bookingId,
+  }) async {
+    final row = reservations[imageId];
+    if (row == null || row['booking_id'] != bookingId) return null;
+    final imageOrder = row['image_order'] as int;
+    if (failMarkOrders.remove(imageOrder)) {
+      throw const PostgrestException(
+        message: 'fake metadata confirmation failure',
+        code: '42501',
+      );
+    }
+    row['upload_status'] = 'uploaded';
+    return Map<String, dynamic>.from(row);
   }
 }
