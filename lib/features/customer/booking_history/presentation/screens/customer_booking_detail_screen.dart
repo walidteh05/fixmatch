@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
 import '../../../../auth/application/auth_providers.dart';
 import '../../application/customer_booking_history_providers.dart';
+import '../../data/customer_booking_images_repository.dart';
 import '../../domain/customer_booking_history_models.dart';
 import '../customer_booking_presentation_helpers.dart';
 import '../widgets/customer_booking_status_badge.dart';
@@ -275,6 +277,7 @@ class _BookingDetails extends StatelessWidget {
                 _TechnicianCard(booking: booking),
                 const SizedBox(height: 12),
                 _ProblemCard(
+                  bookingId: booking.bookingId,
                   description: description == null || description.isEmpty
                       ? 'ไม่มีรายละเอียดปัญหา'
                       : description,
@@ -589,13 +592,14 @@ class _TechnicianCard extends StatelessWidget {
   }
 }
 
-class _ProblemCard extends StatelessWidget {
-  const _ProblemCard({required this.description});
+class _ProblemCard extends ConsumerWidget {
+  const _ProblemCard({required this.bookingId, required this.description});
 
+  final String bookingId;
   final String description;
 
   @override
-  Widget build(BuildContext context) => _SurfaceCard(
+  Widget build(BuildContext context, WidgetRef ref) => _SurfaceCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -611,9 +615,373 @@ class _ProblemCard extends StatelessWidget {
             height: 1.45,
           ),
         ),
+        const SizedBox(height: 12),
+        ref
+            .watch(customerBookingImagesProvider(bookingId))
+            .when(
+              loading: () => const SizedBox(
+                key: ValueKey('bookingDetailImagesLoading'),
+                height: 28,
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              ),
+              error: (_, _) => Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('retryBookingDetailImages'),
+                  onPressed: () =>
+                      ref.invalidate(customerBookingImagesProvider(bookingId)),
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('โหลดรูปภาพไม่สำเร็จ ลองอีกครั้ง'),
+                ),
+              ),
+              data: (images) => images.isEmpty
+                  ? const SizedBox.shrink()
+                  : _BookingImagesSection(
+                      images: images,
+                      onRetry: () => ref.invalidate(
+                        customerBookingImagesProvider(bookingId),
+                      ),
+                      onOpenGallery: (initialIndex) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            fullscreenDialog: true,
+                            builder: (_) => _BookingImageGallery(
+                              images: images,
+                              initialIndex: initialIndex,
+                              onRefresh: () => ref.refresh(
+                                customerBookingImagesProvider(bookingId).future,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
       ],
     ),
   );
+}
+
+class _BookingImagesSection extends StatelessWidget {
+  const _BookingImagesSection({
+    required this.images,
+    required this.onRetry,
+    required this.onOpenGallery,
+  });
+
+  final List<CustomerBookingImage> images;
+  final VoidCallback onRetry;
+  final ValueChanged<int> onOpenGallery;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          const Icon(Icons.image_outlined, color: AppColors.brand, size: 23),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'รูปภาพประกอบ (${images.length} รูป)',
+              key: const ValueKey('bookingDetailImagesHeading'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.headingSmall.copyWith(
+                color: AppColors.customerNavy,
+                fontSize: 17,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final side = math.min(112.0, (constraints.maxWidth - 16) / 3);
+          final visibleImages = images.take(3).toList(growable: false);
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var index = 0; index < visibleImages.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                _BookingImageThumbnail(
+                  image: visibleImages[index],
+                  side: side,
+                  totalCount: images.length,
+                  showCountBadge: index == 2 && images.length > 3,
+                  onTap: () => onOpenGallery(index),
+                  onRetry: onRetry,
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 6),
+      const Center(
+        child: Text(
+          'แตะรูปเพื่อดูภาพเต็มจอ',
+          key: ValueKey('bookingDetailImagesHint'),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+        ),
+      ),
+    ],
+  );
+}
+
+class _BookingImageThumbnail extends StatelessWidget {
+  const _BookingImageThumbnail({
+    required this.image,
+    required this.side,
+    required this.totalCount,
+    required this.showCountBadge,
+    required this.onTap,
+    required this.onRetry,
+  });
+
+  final CustomerBookingImage image;
+  final double side;
+  final int totalCount;
+  final bool showCountBadge;
+  final VoidCallback onTap;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    key: ValueKey('bookingDetailImage-${image.imageOrder}'),
+    onTap: onTap,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox.square(
+        dimension: side,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.network(
+              image.signedUrl,
+              key: ValueKey('bookingDetailImageData-${image.imageOrder}'),
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => Material(
+                color: AppColors.brandSoft,
+                child: Stack(
+                  children: [
+                    const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: AppColors.brand,
+                      ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: IconButton(
+                        key: ValueKey(
+                          'retryBookingDetailImage-${image.imageOrder}',
+                        ),
+                        tooltip: 'โหลดรูปภาพอีกครั้ง',
+                        onPressed: onRetry,
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          color: AppColors.brand,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (showCountBadge)
+              Positioned(
+                right: 6,
+                bottom: 6,
+                child: Container(
+                  key: const ValueKey('bookingDetailImageCountBadge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.image_outlined,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$totalCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _BookingImageGallery extends StatefulWidget {
+  const _BookingImageGallery({
+    required this.images,
+    required this.initialIndex,
+    required this.onRefresh,
+  });
+
+  final List<CustomerBookingImage> images;
+  final int initialIndex;
+  final Future<List<CustomerBookingImage>> Function() onRefresh;
+
+  @override
+  State<_BookingImageGallery> createState() => _BookingImageGalleryState();
+}
+
+class _BookingImageGalleryState extends State<_BookingImageGallery> {
+  late List<CustomerBookingImage> _images = widget.images;
+  late int _currentIndex = widget.initialIndex;
+  late final PageController _pageController;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  Future<void> _refreshSignedUrls() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      final images = await widget.onRefresh();
+      if (!mounted) return;
+      setState(() {
+        _images = images;
+        _currentIndex = images.isEmpty
+            ? 0
+            : _currentIndex.clamp(0, images.length - 1).toInt();
+      });
+      if (images.isNotEmpty && _pageController.hasClients) {
+        _pageController.jumpToPage(_currentIndex);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('โหลดรูปภาพไม่สำเร็จ ลองอีกครั้ง')),
+      );
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    body: SafeArea(
+      child: Stack(
+        children: [
+          PageView.builder(
+            key: const ValueKey('bookingImageFullscreenGallery'),
+            controller: _pageController,
+            itemCount: _images.length,
+            onPageChanged: (index) => setState(() => _currentIndex = index),
+            itemBuilder: (context, index) {
+              final image = _images[index];
+              return Center(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Image.network(
+                    image.signedUrl,
+                    key: ValueKey('bookingImageFullscreen-${image.imageOrder}'),
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, progress) =>
+                        progress == null
+                        ? child
+                        : const CircularProgressIndicator(color: Colors.white),
+                    errorBuilder: (context, error, stackTrace) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white,
+                          size: 48,
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: _refreshSignedUrls,
+                          child: Text(
+                            _refreshing ? 'กำลังโหลด…' : 'โหลดรูปภาพอีกครั้ง',
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          Positioned(
+            top: 8,
+            left: 12,
+            right: 12,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  key: const ValueKey('closeBookingImageGallery'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  tooltip: 'ปิดภาพ',
+                ),
+                Container(
+                  key: const ValueKey('bookingImageGalleryCounter'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    '${_currentIndex + 1}/${_images.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 }
 
 class _AppointmentCard extends StatelessWidget {

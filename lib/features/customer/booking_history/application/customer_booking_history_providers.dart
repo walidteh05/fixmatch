@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/customer_booking_history_repository.dart';
+import '../data/customer_booking_images_repository.dart';
 import '../domain/customer_booking_history_models.dart';
 
 final customerBookingHistoryRepositoryProvider =
@@ -22,4 +23,18 @@ final customerBookingDetailProvider = FutureProvider.autoDispose
       return ref
           .watch(customerBookingHistoryRepositoryProvider)
           .loadBooking(bookingId: bookingId);
+    });
+
+final customerBookingImagesRepositoryProvider =
+    Provider<CustomerBookingImagesRepository>(
+      (_) => CustomerBookingImagesRepository(
+        SupabaseCustomerBookingImagesDataSource(Supabase.instance.client),
+      ),
+    );
+
+final customerBookingImagesProvider = FutureProvider.autoDispose
+    .family<List<CustomerBookingImage>, String>((ref, bookingId) {
+      return ref
+          .watch(customerBookingImagesRepositoryProvider)
+          .loadImages(bookingId);
     });

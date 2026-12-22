@@ -12,6 +12,7 @@ import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_history_repository.dart';
+import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
 import 'package:fixmatch/features/customer/booking_history/domain/customer_booking_history_models.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
@@ -29,6 +30,268 @@ final _customer = User.fromJson({
 });
 
 void main() {
+  testWidgets(
+    'booking details show no image section for zero uploaded images',
+    (tester) async {
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ]),
+          imagesDataSource: _FakeCustomerBookingImagesDataSource([]),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('bookingDetailImagesHeading')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingDetailImageCountBadge')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('booking details show at most three thumbnails and total badge', (
+    tester,
+  ) async {
+    for (var imageCount = 1; imageCount <= 5; imageCount++) {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      final source = _FakeCustomerBookingImagesDataSource(
+        _uploadedImageRows(_pendingId, imageCount),
+      );
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ]),
+          imagesDataSource: source,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('รูปภาพประกอบ ($imageCount รูป)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-2')),
+        imageCount >= 2 ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-3')),
+        imageCount >= 3 ? findsOneWidget : findsNothing,
+      );
+      expect(find.byKey(const ValueKey('bookingDetailImage-4')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bookingDetailImageCountBadge')),
+        imageCount > 3 ? findsOneWidget : findsNothing,
+      );
+      if (imageCount > 3) {
+        expect(find.text('$imageCount'), findsOneWidget);
+      }
+      final layoutError = tester.takeException();
+      expect(
+        layoutError,
+        isNull,
+        reason: '$imageCount images: ${layoutError.toString()}',
+      );
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('filters uploaded images, sorts order, and retries failed load', (
+    tester,
+  ) async {
+    final source = _FakeCustomerBookingImagesDataSource([
+      _imageRow(_pendingId, order: 3),
+      _imageRow(_pendingId, order: 1, status: 'pending'),
+      _imageRow(_pastId, order: 2),
+      _imageRow(_pendingId, order: 2),
+    ])..failedLoadsRemaining = 1;
+    await tester.pumpWidget(
+      _customerDetailApp(
+        _FakeHistoryRepository([
+          _booking(_pendingId, CustomerBookingStatus.accepted),
+        ]),
+        imagesDataSource: source,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('retryBookingDetailImages')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('retryBookingDetailImages')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('รูปภาพประกอบ (2 รูป)'), findsOneWidget);
+    expect(source.signedPaths, [
+      '$_pendingId/image-2.jpg',
+      '$_pendingId/image-3.jpg',
+    ]);
+    expect(source.loadCalls, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'fullscreen gallery opens at tapped image and reaches images 4–5',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      final source = _FakeCustomerBookingImagesDataSource(
+        _uploadedImageRows(_pendingId, 5),
+      );
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ]),
+          imagesDataSource: source,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('bookingDetailImageCountBadge')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('bookingDetailImageCountBadge')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3/5'), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const ValueKey('bookingImageFullscreenGallery')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('4/5'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bookingImageFullscreen-4')),
+        findsOneWidget,
+      );
+
+      await tester.drag(
+        find.byKey(const ValueKey('bookingImageFullscreenGallery')),
+        const Offset(-300, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('5/5'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('bookingImageFullscreen-5')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('closeBookingImageGallery')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CustomerBookingDetailScreen), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('bookingDetailImage-1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bookingDetailImage-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('1/5'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('closeBookingImageGallery')));
+      await tester.pumpAndSettle();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    },
+  );
+
+  testWidgets('detail images show loading and refresh expired signed URLs', (
+    tester,
+  ) async {
+    final source = _FakeCustomerBookingImagesDataSource(
+      _uploadedImageRows(_pendingId, 1),
+    )..loadGate = Completer<void>();
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.pending),
+    ]);
+    final app = _customerDetailApp(repository, imagesDataSource: source);
+    await tester.pumpWidget(app);
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('bookingDetailImagesLoading')),
+      findsOneWidget,
+    );
+    source.loadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('รูปภาพประกอบ (1 รูป)'), findsOneWidget);
+    expect(source.signedPaths, hasLength(1));
+
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    expect(source.signedPaths, hasLength(1));
+
+    tester
+        .widget<GestureDetector>(
+          find.byKey(const ValueKey('bookingDetailImage-1')),
+        )
+        .onTap!();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('bookingImageFullscreenGallery')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('โหลดรูปภาพอีกครั้ง'), findsOneWidget);
+    final retryGalleryButton = find.ancestor(
+      of: find.text('โหลดรูปภาพอีกครั้ง'),
+      matching: find.byType(TextButton),
+    );
+    tester.widget<TextButton>(retryGalleryButton).onPressed!();
+    await tester.pumpAndSettle();
+    expect(source.loadCalls, 2);
+    expect(source.signedPaths, hasLength(2));
+  });
+
+  testWidgets('five image thumbnails fit 320, 390 and 800 pixel widths', (
+    tester,
+  ) async {
+    for (final width in [320.0, 390.0, 800.0]) {
+      tester.view.physicalSize = Size(width, 1000);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.pending),
+          ]),
+          imagesDataSource: _FakeCustomerBookingImagesDataSource(
+            _uploadedImageRows(_pendingId, 5),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-2')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bookingDetailImage-3')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('bookingDetailImage-4')), findsNothing);
+      expect(tester.takeException(), isNull, reason: 'width $width');
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
   testWidgets('switches active and past booking tabs with live counts', (
     tester,
   ) async {
@@ -294,6 +557,11 @@ void main() {
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             repository,
           ),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(
+              _FakeCustomerBookingImagesDataSource([]),
+            ),
+          ),
         ],
         child: const MaterialApp(
           home: CustomerBookingDetailScreen(bookingId: _pendingId),
@@ -317,6 +585,11 @@ void main() {
           currentUserProvider.overrideWithValue(_customer),
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             repository,
+          ),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(
+              _FakeCustomerBookingImagesDataSource([]),
+            ),
           ),
         ],
         child: const MaterialApp(
@@ -542,6 +815,11 @@ void main() {
           ),
           customerBookingDetailProvider(_pendingId)
               .overrideWith((ref) async => null),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(
+              _FakeCustomerBookingImagesDataSource([]),
+            ),
+          ),
         ],
         child: const MaterialApp(
           home: CustomerBookingDetailScreen(bookingId: _pendingId),
@@ -567,6 +845,11 @@ void main() {
               _booking(_pendingId, CustomerBookingStatus.inProgress),
             ]),
           ),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(
+              _FakeCustomerBookingImagesDataSource([]),
+            ),
+          ),
         ],
         child: const MaterialApp(
           home: CustomerBookingDetailScreen(bookingId: _pendingId),
@@ -590,16 +873,73 @@ Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
           : MaterialApp.router(routerConfig: router),
     );
 
-Widget _customerDetailApp(_FakeHistoryRepository repository) => ProviderScope(
+Widget _customerDetailApp(
+  _FakeHistoryRepository repository, {
+  _FakeCustomerBookingImagesDataSource? imagesDataSource,
+}) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
     currentUserProvider.overrideWithValue(_customer),
     customerBookingHistoryRepositoryProvider.overrideWithValue(repository),
+    customerBookingImagesRepositoryProvider.overrideWithValue(
+      CustomerBookingImagesRepository(
+        imagesDataSource ?? _FakeCustomerBookingImagesDataSource([]),
+      ),
+    ),
   ],
   child: const MaterialApp(
     home: CustomerBookingDetailScreen(bookingId: _pendingId),
   ),
 );
+
+List<Map<String, dynamic>> _uploadedImageRows(String bookingId, int count) =>
+    List.generate(count, (index) => _imageRow(bookingId, order: index + 1));
+
+Map<String, dynamic> _imageRow(
+  String bookingId, {
+  required int order,
+  String status = 'uploaded',
+}) => {
+  'id': 'image-$order',
+  'booking_id': bookingId,
+  'image_order': order,
+  'object_path': '$bookingId/image-$order.jpg',
+  'upload_status': status,
+};
+
+class _FakeCustomerBookingImagesDataSource
+    implements CustomerBookingImagesDataSource {
+  _FakeCustomerBookingImagesDataSource(this.rows);
+
+  final List<Map<String, dynamic>> rows;
+  final signedPaths = <String>[];
+  int loadCalls = 0;
+  int failedLoadsRemaining = 0;
+  Completer<void>? loadGate;
+
+  @override
+  Future<List<Map<String, dynamic>>> loadUploadedMetadata(
+    String bookingId,
+  ) async {
+    loadCalls++;
+    await loadGate?.future;
+    if (failedLoadsRemaining > 0) {
+      failedLoadsRemaining--;
+      throw StateError('fake image metadata load failure');
+    }
+    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+  }
+
+  @override
+  Future<String> createSignedUrl(
+    String objectPath,
+    int expiresInSeconds,
+  ) async {
+    signedPaths.add(objectPath);
+    expect(expiresInSeconds, 3600);
+    return 'https://test.invalid/$objectPath?signature=fake';
+  }
+}
 
 Future<void> _confirmCancellation(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('cancelCustomerBooking')));
