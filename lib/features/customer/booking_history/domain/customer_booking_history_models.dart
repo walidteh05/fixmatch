@@ -18,7 +18,11 @@ enum CustomerBookingStatus {
     rejected || cancelled || completed => false,
   };
 
-  bool get canCustomerCancel => this == pending || this == accepted;
+  bool get canCustomerCancel =>
+      this == pending ||
+      this == awaitingQuote ||
+      this == quoteSent ||
+      this == accepted;
 
   static CustomerBookingStatus fromDatabase(String value) => switch (value) {
     'pending' => pending,

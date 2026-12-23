@@ -92,7 +92,7 @@ void main() {
     );
   });
 
-  testWidgets('pending shows disabled accept and active reject actions', (
+  testWidgets('pending shows enabled accept and active reject actions', (
     tester,
   ) async {
     _setTallViewport(tester);
@@ -112,9 +112,9 @@ void main() {
             find.byKey(const ValueKey('acceptTechnicianBooking')),
           )
           .onPressed,
-      isNull,
+      isNotNull,
     );
-    expect(find.text('ยังไม่สามารถรับคำขอได้ในขณะนี้'), findsOneWidget);
+    expect(find.text('ยังไม่สามารถรับคำขอได้ในขณะนี้'), findsNothing);
     expect(
       find.byKey(const ValueKey('rejectTechnicianBooking')),
       findsOneWidget,
@@ -132,7 +132,6 @@ void main() {
           .onPressed,
       isNull,
     );
-
     await tester.pumpWidget(
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.accepted),
     );
@@ -154,6 +153,167 @@ void main() {
     );
     expect(find.byKey(const ValueKey('startTechnicianWork')), findsNothing);
   });
+
+  testWidgets('accept confirms and sends only awaiting_quote', (tester) async {
+    _setTallViewport(tester);
+    final repository = _FakeRepository()
+      ..returnAddressForAllStatuses = true
+      ..detail = _detail(
+        customerDisplayName: 'waris',
+        serviceArea: const TechnicianServiceArea(
+          district: 'วัฒนา',
+          province: 'กรุงเทพมหานคร',
+        ),
+      );
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันการรับคำขอ?'), findsOneWidget);
+    expect(
+      find.text(
+        'เมื่อรับคำขอแล้ว สถานะจะเปลี่ยนเป็นรอเสนอราคา\nโดยยังไม่ถือเป็นการยืนยันนัดหมาย',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('cancelAcceptTechnicianBooking')),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.transitionCalls, 0);
+
+    await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('confirmAcceptTechnicianBooking')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.transitionCalls, 1);
+    expect(repository.transitionBookingId, _bookingId);
+    expect(repository.transitionTarget, TechnicianJobStatus.awaitingQuote);
+    expect(repository.transitionTarget, isNot(TechnicianJobStatus.accepted));
+    expect(repository.transitionReason, isNull);
+    expect(find.text('รับคำขอเรียบร้อยแล้ว'), findsOneWidget);
+    expect(find.text('รอเสนอราคา'), findsOneWidget);
+    expect(find.text('waris'), findsOneWidget);
+    expect(find.text('วัฒนา, กรุงเทพมหานคร'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('technicianBookingAddress')),
+      findsNothing,
+    );
+    expect(find.text('0800000000'), findsNothing);
+    expect(repository.loadCalls, greaterThan(1));
+    expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('withdraw awaiting quote uses the existing reject reason flow', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final repository = _FakeRepository()
+      ..status = TechnicianJobStatus.awaitingQuote;
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+    final withdraw = find.byKey(const ValueKey('withdrawTechnicianBooking'));
+    await tester.ensureVisible(withdraw);
+    await tester.tap(withdraw);
+    await tester.pumpAndSettle();
+
+    expect(find.text('เลือกเหตุผลในการถอนตัว'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('confirmRejectTechnicianBooking')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('technicianRejectReason-outside_service_area')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('confirmRejectTechnicianBooking')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.transitionCalls, 1);
+    expect(repository.transitionBookingId, _bookingId);
+    expect(repository.transitionTarget, TechnicianJobStatus.rejected);
+    expect(
+      repository.transitionReason,
+      TechnicianRejectionReason.outsideServiceArea,
+    );
+    expect(find.text('ปฏิเสธคำขอแล้ว'), findsOneWidget);
+    expect(find.text('พื้นที่ให้บริการอยู่นอกเขตรับงาน'), findsOneWidget);
+  });
+
+  testWidgets('successful accept stays confirmed if detail refresh fails', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final repository = _FakeRepository()..failDetailAfterTransition = true;
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('confirmAcceptTechnicianBooking')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.transitionCalls, 1);
+    expect(
+      find.text('รับคำขอเรียบร้อยแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ'),
+      findsOneWidget,
+    );
+    expect(find.text('รอเสนอราคา'), findsOneWidget);
+    expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
+    expect(find.text('Leaking sink'), findsOneWidget);
+  });
+
+  testWidgets(
+    'accept action blocks duplicate submission while RPC is pending',
+    (tester) async {
+      _setTallViewport(tester);
+      final repository = _FakeRepository()
+        ..transitionCompleter = Completer<void>();
+      await tester.pumpWidget(_detailApp(repository));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('acceptTechnicianBooking')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('confirmAcceptTechnicianBooking')),
+      );
+      await tester.pump();
+
+      expect(repository.transitionCalls, 1);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('acceptTechnicianBooking')),
+            )
+            .onPressed,
+        isNull,
+      );
+      repository.transitionCompleter!.complete();
+      await tester.pumpAndSettle();
+      expect(repository.transitionCalls, 1);
+      expect(repository.transitionTarget, TechnicianJobStatus.awaitingQuote);
+    },
+  );
 
   testWidgets('shows a short Booking ID and copy action', (tester) async {
     _setTallViewport(tester);
@@ -388,7 +548,7 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('confirmRejectTechnicianBooking')),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(repository.transitionCalls, 1);
       expect(
         tester
@@ -421,7 +581,7 @@ void main() {
       expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
       expect(
         find.text(
-          'สถานะเปลี่ยนหรือคุณไม่มีสิทธิ์ดำเนินการ โหลดสถานะล่าสุดแล้ว',
+          'สถานะคำขอเปลี่ยนแล้วหรือไม่มีสิทธิ์ดำเนินการ โหลดข้อมูลล่าสุดแล้ว',
         ),
         findsOneWidget,
       );
@@ -690,6 +850,7 @@ TechnicianJobDetail _detail({
   TechnicianJobStatus status = TechnicianJobStatus.pending,
   bool includeAddress = false,
   String? customerDisplayName,
+  String? rejectionReasonCode,
   TechnicianServiceArea? serviceArea,
   DateTime? scheduledAt,
 }) => TechnicianJobDetail(
@@ -699,6 +860,7 @@ TechnicianJobDetail _detail({
   status: status,
   statusUpdatedAt: DateTime.utc(2026, 12, 8, 10),
   problemDescription: 'Leaking sink',
+  rejectionReasonCode: rejectionReasonCode,
   customerDisplayName: customerDisplayName,
   serviceArea: serviceArea,
   address: includeAddress
@@ -717,12 +879,15 @@ class _FakeRepository implements TechnicianJobRepository {
   Completer<TechnicianJobDetail?>? detailCompleter;
   Completer<void>? transitionCompleter;
   bool failFirstDetail = false;
+  bool failDetailAfterTransition = false;
+  bool returnAddressForAllStatuses = false;
   Object? detailError;
   bool conflictOnTransition = false;
   int detailCalls = 0;
   int loadCalls = 0;
   int transitionCalls = 0;
   TechnicianJobStatus? transitionTarget;
+  String? transitionBookingId;
   TechnicianRejectionReason? transitionReason;
 
   @override
@@ -730,14 +895,22 @@ class _FakeRepository implements TechnicianJobRepository {
     detailCalls++;
     if (detailCompleter != null) return detailCompleter!.future;
     if (detailError != null) throw detailError!;
+    if (failDetailAfterTransition && transitionCalls > 0) {
+      throw StateError('refresh unavailable');
+    }
     if (failFirstDetail && detailCalls == 1) {
       throw StateError('network unavailable');
     }
     if (detail == null) return null;
     return _detail(
       status: status,
-      includeAddress: status != TechnicianJobStatus.pending,
+      includeAddress:
+          returnAddressForAllStatuses ||
+          status == TechnicianJobStatus.accepted ||
+          status == TechnicianJobStatus.inProgress ||
+          status == TechnicianJobStatus.completed,
       customerDisplayName: detail?.customerDisplayName,
+      rejectionReasonCode: transitionReason?.databaseValue,
       serviceArea: detail?.serviceArea,
       scheduledAt: detail?.scheduledAt,
     );
@@ -767,6 +940,7 @@ class _FakeRepository implements TechnicianJobRepository {
     TechnicianRejectionReason? rejectionReason,
   }) async {
     transitionCalls++;
+    transitionBookingId = bookingId;
     transitionTarget = targetStatus;
     transitionReason = rejectionReason;
     if (conflictOnTransition) {

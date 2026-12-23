@@ -143,25 +143,24 @@ void main() {
     );
 
     test(
-      'accepts pending booking with null reason and parses response',
+      'accept request sends awaiting_quote with full Booking UUID',
       () async {
         final requests = <http.Request>[];
         final client = _client((request) async {
           requests.add(request);
-          return _response(request, _transitionJson('accepted'));
+          return _response(request, _transitionJson('awaiting_quote'));
         });
         addTearDown(client.dispose);
 
-        final transition = await _repository(client).transition(
+        final result = await _repository(client).transition(
           bookingId: _bookingId,
-          targetStatus: TechnicianJobStatus.accepted,
+          targetStatus: TechnicianJobStatus.awaitingQuote,
         );
 
-        expect(transition.status, TechnicianJobStatus.accepted);
-        expect(requests.single.url.path, '/rest/v1/rpc/transition_booking');
+        expect(result.status, TechnicianJobStatus.awaitingQuote);
         expect(jsonDecode(requests.single.body), {
           'p_booking_id': _bookingId,
-          'p_target_status': 'accepted',
+          'p_target_status': 'awaiting_quote',
           'p_reason_code': null,
         });
       },
@@ -233,6 +232,13 @@ void main() {
       await expectLater(
         repository.transition(
           bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.accepted,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
           targetStatus: TechnicianJobStatus.rejected,
         ),
         throwsArgumentError,
@@ -249,13 +255,6 @@ void main() {
         repository.transition(
           bookingId: _bookingId,
           targetStatus: TechnicianJobStatus.cancelled,
-        ),
-        throwsArgumentError,
-      );
-      await expectLater(
-        repository.transition(
-          bookingId: _bookingId,
-          targetStatus: TechnicianJobStatus.awaitingQuote,
         ),
         throwsArgumentError,
       );
@@ -288,7 +287,7 @@ void main() {
         await expectLater(
           _repository(client).transition(
             bookingId: _bookingId,
-            targetStatus: TechnicianJobStatus.accepted,
+            targetStatus: TechnicianJobStatus.awaitingQuote,
           ),
           throwsA(isA<PostgrestException>()),
         );

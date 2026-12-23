@@ -41,6 +41,24 @@ void main() {
       expect(jsonDecode(requests.single.body), {'p_booking_id': null});
     });
 
+    test('maps rejection_reason_code from the history RPC response', () async {
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        httpClient: MockClient(
+          (request) async => _jsonResponse(request, [
+            _row(status: 'rejected', rejectionReasonCode: 'other'),
+          ]),
+        ),
+      );
+      addTearDown(client.dispose);
+
+      final result = await SupabaseCustomerBookingHistoryRepository(client)
+          .loadHistory();
+
+      expect(result.single.rejectionReasonCode, 'other');
+    });
+
     test(
       'loads one booking by ID and returns null for an unavailable ID',
       () async {
@@ -189,8 +207,10 @@ void main() {
       expect(CustomerBookingStatus.pending.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.awaitingQuote.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.quoteSent.isUpcomingOrActive, isTrue);
-      expect(CustomerBookingStatus.awaitingQuote.canCustomerCancel, isFalse);
-      expect(CustomerBookingStatus.quoteSent.canCustomerCancel, isFalse);
+      expect(CustomerBookingStatus.awaitingQuote.canCustomerCancel, isTrue);
+      expect(CustomerBookingStatus.quoteSent.canCustomerCancel, isTrue);
+      expect(CustomerBookingStatus.inProgress.canCustomerCancel, isFalse);
+      expect(CustomerBookingStatus.completed.canCustomerCancel, isFalse);
       expect(CustomerBookingStatus.accepted.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.inProgress.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.rejected.isUpcomingOrActive, isFalse);
@@ -200,7 +220,10 @@ void main() {
   });
 }
 
-Map<String, dynamic> _row({String status = 'pending'}) => {
+Map<String, dynamic> _row({
+  String status = 'pending',
+  String? rejectionReasonCode,
+}) => {
   'booking_id': _bookingId,
   'technician_name': 'History Technician',
   'service_category_id': _categoryId,
@@ -208,7 +231,7 @@ Map<String, dynamic> _row({String status = 'pending'}) => {
   'scheduled_at': '2026-12-10T10:00:00+00:00',
   'problem_description': 'The unit is leaking.',
   'status': status,
-  'rejection_reason_code': null,
+  'rejection_reason_code': rejectionReasonCode,
   'rejection_reason_detail': null,
   'cancellation_reason_code': null,
   'cancellation_reason_detail': null,

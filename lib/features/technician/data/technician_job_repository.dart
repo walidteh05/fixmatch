@@ -108,13 +108,14 @@ class SupabaseTechnicianJobRepository implements TechnicianJobRepository {
       throw StateError('A signed-in technician is required.');
     }
     final validTarget = switch (targetStatus) {
-      TechnicianJobStatus.accepted ||
       TechnicianJobStatus.inProgress ||
       TechnicianJobStatus.completed => rejectionReason == null,
+      TechnicianJobStatus.awaitingQuote => rejectionReason == null,
       TechnicianJobStatus.rejected => rejectionReason != null,
       TechnicianJobStatus.pending ||
       TechnicianJobStatus.awaitingQuote ||
       TechnicianJobStatus.quoteSent ||
+      TechnicianJobStatus.accepted ||
       TechnicianJobStatus.cancelled => false,
     };
     if (!validTarget) {

@@ -495,7 +495,10 @@ void main() {
         find.byKey(const ValueKey('customerBookingSummaryCard')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('cancelCustomerBooking')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull, reason: 'width $width');
     }
     tester.view.resetPhysicalSize();
@@ -573,6 +576,39 @@ void main() {
 
     expect(find.text('ลูกค้าขอยกเลิกการจอง'), findsOneWidget);
     expect(find.text('customer_request'), findsNothing);
+  });
+
+  testWidgets('shows rejection reason codes in Thai instead of raw codes', (
+    tester,
+  ) async {
+    const cases = <(String?, String)>[
+      ('unavailable', 'ช่างไม่สะดวกรับงานในช่วงเวลานี้'),
+      ('not_qualified', 'งานอยู่นอกขอบเขตความเชี่ยวชาญของช่าง'),
+      ('outside_service_area', 'อยู่นอกพื้นที่ให้บริการของช่าง'),
+      ('other', 'เหตุผลอื่น ๆ'),
+      (null, 'ไม่สามารถระบุเหตุผลได้'),
+      ('unrecognized_code', 'ไม่สามารถระบุเหตุผลได้'),
+    ];
+
+    for (final (code, expectedMessage) in cases) {
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(
+              _pendingId,
+              CustomerBookingStatus.rejected,
+              rejectionReasonCode: code,
+            ),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(expectedMessage), findsOneWidget, reason: '$code');
+      if (code != null) {
+        expect(find.text(code), findsNothing, reason: code);
+      }
+    }
   });
 
   testWidgets('does not reveal a booking when the detail RPC returns no row', (
@@ -654,6 +690,49 @@ void main() {
 
     expect(repository.cancelCalls, 1);
     expect(find.text('ยกเลิกแล้ว'), findsWidgets);
+  });
+
+  testWidgets('customer can cancel awaiting quote and quote sent bookings', (
+    tester,
+  ) async {
+    for (final status in [
+      CustomerBookingStatus.awaitingQuote,
+      CustomerBookingStatus.quoteSent,
+    ]) {
+      final repository = _FakeHistoryRepository([_booking(_pendingId, status)]);
+      await tester.pumpWidget(_customerDetailApp(repository));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('cancelCustomerBooking')),
+        findsOneWidget,
+      );
+
+      await _confirmCancellation(tester);
+
+      expect(repository.cancelCalls, 1, reason: '$status');
+      expect(find.text('ยกเลิกแล้ว'), findsWidgets, reason: '$status');
+    }
+  });
+
+  testWidgets('customer cannot cancel in-progress or completed bookings', (
+    tester,
+  ) async {
+    for (final status in [
+      CustomerBookingStatus.inProgress,
+      CustomerBookingStatus.completed,
+    ]) {
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([_booking(_pendingId, status)]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('cancelCustomerBooking')),
+        findsNothing,
+        reason: '$status',
+      );
+    }
   });
 
   testWidgets('disables duplicate cancellation while request is pending', (
@@ -983,6 +1062,7 @@ CustomerBookingHistoryItem _booking(
   String id,
   CustomerBookingStatus status, {
   String? cancellationReasonCode,
+  String? rejectionReasonCode,
 }) => CustomerBookingHistoryItem(
   bookingId: id,
   technicianName: 'History Technician',
@@ -992,6 +1072,7 @@ CustomerBookingHistoryItem _booking(
   problemDescription: 'The air conditioner is leaking.',
   status: status,
   cancellationReasonCode: cancellationReasonCode,
+  rejectionReasonCode: rejectionReasonCode,
   createdAt: DateTime.utc(2026, 12, 8),
   acceptedAt: status == CustomerBookingStatus.accepted
       ? DateTime.utc(2026, 12, 8, 11)

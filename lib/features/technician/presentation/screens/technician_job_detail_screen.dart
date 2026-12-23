@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +32,8 @@ class _TechnicianJobDetailScreenState
     extends ConsumerState<TechnicianJobDetailScreen> {
   bool _submitting = false;
   bool _dialogOpen = false;
+  TechnicianJobStatus? _serverConfirmedStatus;
+  TechnicianJobDetail? _lastKnownJob;
 
   @override
   Widget build(BuildContext context) {
@@ -42,14 +47,14 @@ class _TechnicianJobDetailScreenState
     final detailProvider = technicianJobDetailProvider(widget.bookingId);
     final detail = ref.watch(detailProvider);
     final jobs = ref.watch(technicianJobsProvider(user.id)).asData?.value;
-    final jobName = detail.asData?.value == null
+    final displayedJob = detail.asData?.value ?? _lastKnownJob;
+    final jobName = displayedJob == null
         ? null
         : jobs
               ?.where(
                 (job) =>
-                    job.id == detail.asData!.value!.bookingId &&
-                    job.serviceCategoryId ==
-                        detail.asData!.value!.serviceCategoryId,
+                    job.id == displayedJob.bookingId &&
+                    job.serviceCategoryId == displayedJob.serviceCategoryId,
               )
               .firstOrNull
               ?.serviceCategoryName;
@@ -89,27 +94,17 @@ class _TechnicianJobDetailScreenState
                   child: detail.when(
                     loading: () =>
                         const Center(child: CircularProgressIndicator()),
-                    error: (error, _) => _isBookingUnavailable(error)
+                    error: (error, _) =>
+                        _serverConfirmedStatus != null && _lastKnownJob != null
+                        ? _buildJobBody(user.id, _lastKnownJob!, jobName)
+                        : _isBookingUnavailable(error)
                         ? const _JobUnavailable()
                         : _DetailError(
                             onRetry: () => ref.invalidate(detailProvider),
                           ),
                     data: (job) => job == null
                         ? const _JobUnavailable()
-                        : _JobDetailBody(
-                            job: job,
-                            serviceCategoryName: jobName,
-                            submitting: _submitting,
-                            onReject: () => _chooseRejectionReason(user.id),
-                            onStart: () => _confirmTransition(
-                              userId: user.id,
-                              target: TechnicianJobStatus.inProgress,
-                            ),
-                            onComplete: () => _confirmTransition(
-                              userId: user.id,
-                              target: TechnicianJobStatus.completed,
-                            ),
-                          ),
+                        : _buildJobBody(user.id, job, jobName),
                   ),
                 ),
               ],
@@ -120,19 +115,91 @@ class _TechnicianJobDetailScreenState
     );
   }
 
-  Future<void> _chooseRejectionReason(String userId) async {
+  Widget _buildJobBody(
+    String userId,
+    TechnicianJobDetail job,
+    String? serviceCategoryName,
+  ) => _JobDetailBody(
+    job: job,
+    status: _serverConfirmedStatus ?? job.status,
+    serviceCategoryName: serviceCategoryName,
+    submitting: _submitting,
+    onAccept: () => _confirmAcceptRequest(userId),
+    onReject: () => _chooseRejectionReason(userId),
+    onWithdraw: () => _chooseRejectionReason(userId, isWithdrawal: true),
+    onStart: () => _confirmTransition(
+      userId: userId,
+      target: TechnicianJobStatus.inProgress,
+    ),
+    onComplete: () => _confirmTransition(
+      userId: userId,
+      target: TechnicianJobStatus.completed,
+    ),
+  );
+
+  Future<void> _confirmAcceptRequest(String userId) async {
+    if (_submitting || _dialogOpen) return;
+    final detailProvider = technicianJobDetailProvider(widget.bookingId);
+    final current = ref.read(detailProvider).asData?.value;
+    if (current?.status != TechnicianJobStatus.pending) {
+      final _ = await _reload(detailProvider, userId);
+      if (mounted) _showMessage('สถานะคำขอเปลี่ยนแล้ว โหลดข้อมูลล่าสุดแล้ว');
+      return;
+    }
+    _lastKnownJob = current;
+
+    _dialogOpen = true;
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('ยืนยันการรับคำขอ?'),
+          content: const Text(
+            'เมื่อรับคำขอแล้ว สถานะจะเปลี่ยนเป็นรอเสนอราคา\n'
+            'โดยยังไม่ถือเป็นการยืนยันนัดหมาย',
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('cancelAcceptTechnicianBooking'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              key: const ValueKey('confirmAcceptTechnicianBooking'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('ยืนยันรับคำขอ'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+    if (confirmed != true || !mounted || _submitting) return;
+    await _submit(userId: userId, target: TechnicianJobStatus.awaitingQuote);
+  }
+
+  Future<void> _chooseRejectionReason(
+    String userId, {
+    bool isWithdrawal = false,
+  }) async {
     if (_submitting || _dialogOpen) return;
     _dialogOpen = true;
     TechnicianRejectionReason? reason;
     try {
       reason = await showDialog<TechnicianRejectionReason>(
         context: context,
-        builder: (_) => const _RejectBookingDialog(),
+        builder: (_) => _RejectBookingDialog(isWithdrawal: isWithdrawal),
       );
     } finally {
       _dialogOpen = false;
     }
     if (reason == null || !mounted || _submitting) return;
+    _lastKnownJob = ref
+        .read(technicianJobDetailProvider(widget.bookingId))
+        .asData
+        ?.value;
     await _submit(
       userId: userId,
       target: TechnicianJobStatus.rejected,
@@ -188,19 +255,31 @@ class _TechnicianJobDetailScreenState
     TechnicianRejectionReason? reason,
   }) async {
     if (_submitting || target == TechnicianJobStatus.accepted) return;
+    _lastKnownJob ??= ref
+        .read(technicianJobDetailProvider(widget.bookingId))
+        .asData
+        ?.value;
     setState(() => _submitting = true);
     final detailProvider = technicianJobDetailProvider(widget.bookingId);
     try {
-      await ref
+      final transition = await ref
           .read(technicianJobRepositoryProvider)
           .transition(
             bookingId: widget.bookingId,
             targetStatus: target,
             rejectionReason: reason,
           );
-      await _reload(detailProvider, userId);
+      final refresh = await _reload(detailProvider, userId);
       if (mounted) {
+        setState(() {
+          _serverConfirmedStatus = refresh.status ?? transition.status;
+        });
+        final refreshFailed = !refresh.complete;
         _showMessage(switch (target) {
+          TechnicianJobStatus.awaitingQuote =>
+            refreshFailed
+                ? 'รับคำขอเรียบร้อยแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ'
+                : 'รับคำขอเรียบร้อยแล้ว',
           TechnicianJobStatus.rejected => 'ปฏิเสธคำขอแล้ว',
           TechnicianJobStatus.inProgress => 'เริ่มงานแล้ว',
           TechnicianJobStatus.completed => 'บันทึกว่างานเสร็จสิ้นแล้ว',
@@ -214,9 +293,19 @@ class _TechnicianJobDetailScreenState
     } catch (error) {
       await _reload(detailProvider, userId);
       if (mounted) {
-        final message = error is PostgrestException && error.code == '42501'
-            ? 'สถานะเปลี่ยนหรือคุณไม่มีสิทธิ์ดำเนินการ โหลดสถานะล่าสุดแล้ว'
-            : 'ดำเนินการไม่สำเร็จ โหลดสถานะล่าสุดแล้ว';
+        final message = switch (error) {
+          AuthException() => 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง',
+          TimeoutException() => 'คำขอหมดเวลา ตรวจสอบสถานะล่าสุดแล้วลองอีกครั้ง',
+          SocketException() =>
+            'เชื่อมต่อไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง',
+          PostgrestException(code: '42501') =>
+            'สถานะคำขอเปลี่ยนแล้วหรือไม่มีสิทธิ์ดำเนินการ โหลดข้อมูลล่าสุดแล้ว',
+          PostgrestException(code: 'PGRST301') =>
+            'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง',
+          PostgrestException(code: '22023') =>
+            'ไม่สามารถดำเนินการกับสถานะนี้ได้ โหลดข้อมูลล่าสุดแล้ว',
+          _ => 'ดำเนินการไม่สำเร็จ โหลดสถานะล่าสุดแล้ว',
+        };
         _showMessage(message);
       }
     } finally {
@@ -224,18 +313,26 @@ class _TechnicianJobDetailScreenState
     }
   }
 
-  Future<void> _reload(
+  Future<({TechnicianJobStatus? status, bool complete})> _reload(
     FutureProvider<TechnicianJobDetail?> detailProvider,
     String userId,
   ) async {
+    TechnicianJobStatus? status;
+    var detailLoaded = false;
+    var jobsLoaded = false;
     try {
-      await Future.wait([
-        ref.refresh(detailProvider.future),
-        ref.refresh(technicianJobsProvider(userId).future),
-      ]);
+      status = (await ref.refresh(detailProvider.future))?.status;
+      detailLoaded = true;
     } catch (_) {
-      // The providers expose their latest data or error state.
+      // The detail provider exposes its latest error state.
     }
+    try {
+      final _ = await ref.refresh(technicianJobsProvider(userId).future);
+      jobsLoaded = true;
+    } catch (_) {
+      // The jobs provider exposes its latest error state.
+    }
+    return (status: status, complete: detailLoaded && jobsLoaded);
   }
 
   void _showMessage(String message) {
@@ -319,17 +416,23 @@ class _FixMatchBranding extends StatelessWidget {
 class _JobDetailBody extends StatelessWidget {
   const _JobDetailBody({
     required this.job,
+    required this.status,
     required this.serviceCategoryName,
     required this.submitting,
+    required this.onAccept,
     required this.onReject,
+    required this.onWithdraw,
     required this.onStart,
     required this.onComplete,
   });
 
   final TechnicianJobDetail job;
+  final TechnicianJobStatus status;
   final String? serviceCategoryName;
   final bool submitting;
+  final VoidCallback onAccept;
   final VoidCallback onReject;
+  final VoidCallback onWithdraw;
   final VoidCallback onStart;
   final VoidCallback onComplete;
 
@@ -346,6 +449,7 @@ class _JobDetailBody extends StatelessWidget {
               children: [
                 _BookingHero(
                   job: job,
+                  status: status,
                   serviceCategoryName: serviceCategoryName,
                 ),
                 const SizedBox(height: 12),
@@ -355,9 +459,17 @@ class _JobDetailBody extends StatelessWidget {
                 const SizedBox(height: 12),
                 _AppointmentCard(scheduledAt: job.scheduledAt),
                 const SizedBox(height: 12),
-                if (job.address case final address?) ...[
-                  const SizedBox(height: 12),
-                  _AddressCard(address: address),
+                if (status == TechnicianJobStatus.accepted ||
+                    status == TechnicianJobStatus.inProgress ||
+                    status == TechnicianJobStatus.completed) ...[
+                  if (job.address case final address?) ...[
+                    const SizedBox(height: 12),
+                    _AddressCard(address: address),
+                  ] else if (job.serviceArea case final serviceArea?
+                      when serviceArea.hasLocation) ...[
+                    const SizedBox(height: 12),
+                    _ServiceAreaCard(serviceArea: serviceArea),
+                  ],
                 ] else if (job.serviceArea case final serviceArea?
                     when serviceArea.hasLocation) ...[
                   const SizedBox(height: 12),
@@ -367,6 +479,9 @@ class _JobDetailBody extends StatelessWidget {
                 _ProblemDescriptionCard(
                   bookingId: job.bookingId,
                   description: job.problemDescription,
+                  onWithdraw: status == TechnicianJobStatus.awaitingQuote
+                      ? (submitting ? null : onWithdraw)
+                      : null,
                 ),
                 if (_reasonMessage(job) case final reason?) ...[
                   const SizedBox(height: 12),
@@ -384,7 +499,9 @@ class _JobDetailBody extends StatelessWidget {
       ),
       _StickyActions(
         job: job,
+        status: status,
         submitting: submitting,
+        onAccept: onAccept,
         onReject: onReject,
         onStart: onStart,
         onComplete: onComplete,
@@ -394,9 +511,14 @@ class _JobDetailBody extends StatelessWidget {
 }
 
 class _BookingHero extends StatelessWidget {
-  const _BookingHero({required this.job, required this.serviceCategoryName});
+  const _BookingHero({
+    required this.job,
+    required this.status,
+    required this.serviceCategoryName,
+  });
 
   final TechnicianJobDetail job;
+  final TechnicianJobStatus status;
   final String? serviceCategoryName;
 
   @override
@@ -405,7 +527,7 @@ class _BookingHero extends StatelessWidget {
     final name = categoryName == null || categoryName.isEmpty
         ? 'บริการช่าง'
         : categoryName;
-    final status = _statusVisual(job.status);
+    final status = _statusVisual(this.status);
     final icon = customerBookingServiceIcon(name);
     final iconColor = customerBookingServiceColor(name);
     final shortId = job.bookingId.substring(
@@ -706,10 +828,12 @@ class _ProblemDescriptionCard extends StatelessWidget {
   const _ProblemDescriptionCard({
     required this.bookingId,
     required this.description,
+    this.onWithdraw,
   });
 
   final String bookingId;
   final String? description;
+  final VoidCallback? onWithdraw;
 
   @override
   Widget build(BuildContext context) => _SurfaceCard(
@@ -746,6 +870,22 @@ class _ProblemDescriptionCard extends StatelessWidget {
         const Divider(height: 1, color: AppColors.border),
         const SizedBox(height: 12),
         TechnicianBookingImageGallery(bookingId: bookingId),
+        if (onWithdraw != null) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('withdrawTechnicianBooking'),
+              onPressed: onWithdraw,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.error,
+                side: const BorderSide(color: AppColors.error, width: 1.4),
+              ),
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('ถอนตัวจากคำขอ'),
+            ),
+          ),
+        ],
       ],
     ),
   );
@@ -941,21 +1081,25 @@ String? _reasonMessage(TechnicianJobDetail job) {
 class _StickyActions extends StatelessWidget {
   const _StickyActions({
     required this.job,
+    required this.status,
     required this.submitting,
+    required this.onAccept,
     required this.onReject,
     required this.onStart,
     required this.onComplete,
   });
 
   final TechnicianJobDetail job;
+  final TechnicianJobStatus status;
   final bool submitting;
+  final VoidCallback onAccept;
   final VoidCallback onReject;
   final VoidCallback onStart;
   final VoidCallback onComplete;
 
   @override
   Widget build(BuildContext context) {
-    final buttons = switch (job.status) {
+    final buttons = switch (status) {
       TechnicianJobStatus.pending => [
         Expanded(
           child: OutlinedButton.icon(
@@ -973,9 +1117,14 @@ class _StickyActions extends StatelessWidget {
         Expanded(
           child: FilledButton.icon(
             key: ValueKey('acceptTechnicianBooking'),
-            onPressed: null,
-            icon: Icon(Icons.check_rounded),
-            label: Text('รับคำขอ'),
+            onPressed: submitting ? null : onAccept,
+            icon: submitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check_rounded),
+            label: const Text('รับคำขอ'),
           ),
         ),
       ],
@@ -1072,21 +1221,7 @@ class _StickyActions extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              if (job.status == TechnicianJobStatus.pending) ...[
-                const Text(
-                  'ยังไม่สามารถรับคำขอได้ในขณะนี้',
-                  key: ValueKey('pendingBookingQuoteMessage'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 7),
-              ],
-              Row(children: buttons),
-            ],
+            children: [Row(children: buttons)],
           ),
         ),
       ),
@@ -1527,7 +1662,9 @@ class _JobUnavailable extends StatelessWidget {
 }
 
 class _RejectBookingDialog extends StatefulWidget {
-  const _RejectBookingDialog();
+  const _RejectBookingDialog({this.isWithdrawal = false});
+
+  final bool isWithdrawal;
 
   @override
   State<_RejectBookingDialog> createState() => _RejectBookingDialogState();
@@ -1538,7 +1675,9 @@ class _RejectBookingDialogState extends State<_RejectBookingDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('เลือกเหตุผลในการปฏิเสธ'),
+    title: Text(
+      widget.isWithdrawal ? 'เลือกเหตุผลในการถอนตัว' : 'เลือกเหตุผลในการปฏิเสธ',
+    ),
     content: RadioGroup<TechnicianRejectionReason>(
       groupValue: _selected,
       onChanged: (value) => setState(() => _selected = value),
@@ -1566,7 +1705,7 @@ class _RejectBookingDialogState extends State<_RejectBookingDialog> {
         onPressed: _selected == null
             ? null
             : () => Navigator.pop(context, _selected),
-        child: const Text('ยืนยันปฏิเสธ'),
+        child: Text(widget.isWithdrawal ? 'ยืนยันถอนตัว' : 'ยืนยันปฏิเสธ'),
       ),
     ],
   );

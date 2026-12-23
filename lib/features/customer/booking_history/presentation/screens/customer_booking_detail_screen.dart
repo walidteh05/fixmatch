@@ -190,6 +190,10 @@ class _CustomerBookingDetailScreenState
     if (error is TimeoutException) {
       return 'คำขอยกเลิกหมดเวลา ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง';
     }
+    if (error is AuthException ||
+        (error is PostgrestException && error.code == 'PGRST301')) {
+      return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง';
+    }
     if (error is SocketException) {
       return refreshFailed
           ? 'เชื่อมต่อบริการหรือโหลดสถานะล่าสุดไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง'
@@ -261,7 +265,11 @@ class _BookingDetails extends StatelessWidget {
     final reasonCode = booking.status == CustomerBookingStatus.rejected
         ? booking.rejectionReasonCode
         : booking.cancellationReasonCode;
-    final reason = _bookingReasonMessage(reasonDetail, reasonCode);
+    final reason = _bookingReasonMessage(
+      reasonDetail,
+      reasonCode,
+      fallbackWhenMissing: booking.status == CustomerBookingStatus.rejected,
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -303,7 +311,11 @@ class _BookingDetails extends StatelessWidget {
   }
 }
 
-String? _bookingReasonMessage(String? detail, String? code) {
+String? _bookingReasonMessage(
+  String? detail,
+  String? code, {
+  bool fallbackWhenMissing = false,
+}) {
   final description = detail?.trim();
   if (description != null && description.isNotEmpty) return description;
 
@@ -311,7 +323,11 @@ String? _bookingReasonMessage(String? detail, String? code) {
     'customer_request' => 'ลูกค้าขอยกเลิกการจอง',
     'technician_request' => 'ช่างขอยกเลิกการจอง',
     'schedule_conflict' => 'ไม่สามารถนัดหมายตามเวลาที่เลือกได้',
-    null || '' => null,
+    'unavailable' => 'ช่างไม่สะดวกรับงานในช่วงเวลานี้',
+    'not_qualified' => 'งานอยู่นอกขอบเขตความเชี่ยวชาญของช่าง',
+    'outside_service_area' => 'อยู่นอกพื้นที่ให้บริการของช่าง',
+    'other' => 'เหตุผลอื่น ๆ',
+    null || '' => fallbackWhenMissing ? 'ไม่สามารถระบุเหตุผลได้' : null,
     _ => 'ไม่สามารถระบุเหตุผลได้',
   };
 }
