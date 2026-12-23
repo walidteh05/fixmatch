@@ -434,6 +434,13 @@ void main() {
     _setTallViewport(tester);
     const expected = {
       TechnicianJobStatus.pending: ('รอตอบกลับ', true, false, false),
+      TechnicianJobStatus.awaitingQuote: ('รอเสนอราคา', false, false, false),
+      TechnicianJobStatus.quoteSent: (
+        'รอลูกค้ายืนยันราคา',
+        false,
+        false,
+        false,
+      ),
       TechnicianJobStatus.accepted: ('ยืนยันนัดหมายแล้ว', false, true, false),
       TechnicianJobStatus.inProgress: ('กำลังดำเนินการ', false, false, true),
       TechnicianJobStatus.completed: ('เสร็จสิ้น', false, false, false),
@@ -453,6 +460,36 @@ void main() {
             .isNotEmpty,
         entry.value.$2,
       );
+      if (entry.key == TechnicianJobStatus.awaitingQuote) {
+        final chat = tester.widget<OutlinedButton>(
+          find.byKey(const ValueKey('chatTechnicianCustomerDisabled')),
+        );
+        final quote = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
+        );
+        expect(chat.onPressed, isNull);
+        expect(quote.onPressed, isNull);
+      }
+      if (entry.key == TechnicianJobStatus.quoteSent) {
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.byKey(
+                  const ValueKey('chatTechnicianCustomerQuoteSentDisabled'),
+                ),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const ValueKey('viewTechnicianQuoteDisabled')),
+              )
+              .onPressed,
+          isNull,
+        );
+      }
       expect(
         find.byKey(const ValueKey('startTechnicianWork')).evaluate().isNotEmpty,
         entry.value.$3,

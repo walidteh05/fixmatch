@@ -112,7 +112,10 @@ class SupabaseTechnicianJobRepository implements TechnicianJobRepository {
       TechnicianJobStatus.inProgress ||
       TechnicianJobStatus.completed => rejectionReason == null,
       TechnicianJobStatus.rejected => rejectionReason != null,
-      TechnicianJobStatus.pending || TechnicianJobStatus.cancelled => false,
+      TechnicianJobStatus.pending ||
+      TechnicianJobStatus.awaitingQuote ||
+      TechnicianJobStatus.quoteSent ||
+      TechnicianJobStatus.cancelled => false,
     };
     if (!validTarget) {
       throw ArgumentError('Invalid technician booking transition.');

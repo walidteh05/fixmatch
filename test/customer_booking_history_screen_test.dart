@@ -328,6 +328,26 @@ void main() {
     expect(find.text('ยังไม่มีรายการจอง'), findsOneWidget);
   });
 
+  testWidgets('groups awaiting quote statuses in Customer active bookings', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.awaitingQuote),
+      _booking(_pastId, CustomerBookingStatus.quoteSent),
+      _booking(
+        '77700000-0000-4000-8000-000000000007',
+        CustomerBookingStatus.completed,
+      ),
+    ]);
+    await tester.pumpWidget(_historyApp(repository));
+    await tester.pumpAndSettle();
+
+    expect(find.text('กำลังดำเนินการ (2)'), findsOneWidget);
+    expect(find.text('รอช่างเสนอราคา'), findsOneWidget);
+    expect(find.text('รอยืนยันราคา'), findsOneWidget);
+    expect(find.text('เสร็จสิ้น'), findsNothing);
+  });
+
   testWidgets('shows loading, retries an error, and then displays bookings', (
     tester,
   ) async {
@@ -466,7 +486,7 @@ void main() {
       await tester.pumpWidget(
         _customerDetailApp(
           _FakeHistoryRepository([
-            _booking(_pendingId, CustomerBookingStatus.pending),
+            _booking(_pendingId, CustomerBookingStatus.quoteSent),
           ]),
         ),
       );
@@ -475,10 +495,7 @@ void main() {
         find.byKey(const ValueKey('customerBookingSummaryCard')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('cancelCustomerBooking')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('cancelCustomerBooking')), findsNothing);
       expect(tester.takeException(), isNull, reason: 'width $width');
     }
     tester.view.resetPhysicalSize();
@@ -520,6 +537,18 @@ void main() {
         status.canCustomerCancel ? findsOneWidget : findsNothing,
         reason: '$status cancellation action',
       );
+      if (status == CustomerBookingStatus.awaitingQuote) {
+        expect(find.text('เสนอราคา'), findsOneWidget);
+        expect(find.text('ยืนยันนัดหมาย'), findsOneWidget);
+        expect(find.text('ช่างรับคำขอ'), findsOneWidget);
+      }
+      if (status == CustomerBookingStatus.quoteSent) {
+        expect(find.text('เสนอราคา'), findsOneWidget);
+        expect(find.text('ยืนยันนัดหมาย'), findsOneWidget);
+      }
+      if (status == CustomerBookingStatus.accepted) {
+        expect(find.text('เสนอราคา'), findsNothing);
+      }
       expect(tester.takeException(), isNull, reason: '$status layout');
     }
     tester.view.resetPhysicalSize();

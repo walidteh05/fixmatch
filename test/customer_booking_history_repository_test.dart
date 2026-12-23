@@ -174,6 +174,8 @@ void main() {
     test('maps all backend booking statuses and history groups', () {
       final cases = <String, CustomerBookingStatus>{
         'pending': CustomerBookingStatus.pending,
+        'awaiting_quote': CustomerBookingStatus.awaitingQuote,
+        'quote_sent': CustomerBookingStatus.quoteSent,
         'accepted': CustomerBookingStatus.accepted,
         'rejected': CustomerBookingStatus.rejected,
         'cancelled': CustomerBookingStatus.cancelled,
@@ -185,6 +187,10 @@ void main() {
         expect(CustomerBookingStatus.fromDatabase(entry.key), entry.value);
       }
       expect(CustomerBookingStatus.pending.isUpcomingOrActive, isTrue);
+      expect(CustomerBookingStatus.awaitingQuote.isUpcomingOrActive, isTrue);
+      expect(CustomerBookingStatus.quoteSent.isUpcomingOrActive, isTrue);
+      expect(CustomerBookingStatus.awaitingQuote.canCustomerCancel, isFalse);
+      expect(CustomerBookingStatus.quoteSent.canCustomerCancel, isFalse);
       expect(CustomerBookingStatus.accepted.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.inProgress.isUpcomingOrActive, isTrue);
       expect(CustomerBookingStatus.rejected.isUpcomingOrActive, isFalse);

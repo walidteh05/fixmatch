@@ -223,6 +223,16 @@ _StatusVisual _statusVisual(TechnicianJobStatus status) => switch (status) {
     Color(0xFFFFE9D5),
     Color(0xFFB45309),
   ),
+  TechnicianJobStatus.awaitingQuote => const _StatusVisual(
+    'รอเสนอราคา',
+    Color(0xFFF1E8FF),
+    Color(0xFF7652B8),
+  ),
+  TechnicianJobStatus.quoteSent => const _StatusVisual(
+    'รอลูกค้ายืนยันราคา',
+    Color(0xFFFFF4CC),
+    Color(0xFF9A6700),
+  ),
   TechnicianJobStatus.accepted => const _StatusVisual(
     'ยืนยันนัดหมายแล้ว',
     Color(0xFFE0F2FE),

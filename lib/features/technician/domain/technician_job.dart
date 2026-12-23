@@ -1,5 +1,7 @@
 enum TechnicianJobStatus {
   pending,
+  awaitingQuote,
+  quoteSent,
   accepted,
   rejected,
   cancelled,
@@ -8,6 +10,8 @@ enum TechnicianJobStatus {
 
   String get databaseValue => switch (this) {
     pending => 'pending',
+    awaitingQuote => 'awaiting_quote',
+    quoteSent => 'quote_sent',
     accepted => 'accepted',
     rejected => 'rejected',
     cancelled => 'cancelled',
@@ -16,22 +20,26 @@ enum TechnicianJobStatus {
   };
 
   String get label => switch (this) {
-    pending => 'Pending',
-    accepted => 'Accepted',
-    rejected => 'Rejected',
-    cancelled => 'Cancelled',
-    inProgress => 'In progress',
-    completed => 'Completed',
+    pending => 'รอตอบกลับ',
+    awaitingQuote => 'รอเสนอราคา',
+    quoteSent => 'รอลูกค้ายืนยันราคา',
+    accepted => 'ยืนยันนัดหมายแล้ว',
+    rejected => 'ปฏิเสธแล้ว',
+    cancelled => 'ยกเลิกแล้ว',
+    inProgress => 'กำลังดำเนินการ',
+    completed => 'เสร็จสิ้น',
   };
 
   String get section => switch (this) {
-    pending => 'New',
+    pending || awaitingQuote || quoteSent => 'New',
     accepted || inProgress => 'Active',
     rejected || cancelled || completed => 'History',
   };
 
   static TechnicianJobStatus fromDatabase(String value) => switch (value) {
     'pending' => pending,
+    'awaiting_quote' => awaitingQuote,
+    'quote_sent' => quoteSent,
     'accepted' => accepted,
     'in_progress' => inProgress,
     'rejected' => rejected,

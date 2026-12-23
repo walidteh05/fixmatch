@@ -429,6 +429,18 @@ class _BookingProgress extends StatelessWidget {
         ('รอช่างตอบกลับ', _ProgressState.current),
         ('ยืนยันนัดหมาย', _ProgressState.upcoming),
       ],
+      CustomerBookingStatus.awaitingQuote => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ช่างรับคำขอ', _ProgressState.completed),
+        ('เสนอราคา', _ProgressState.current),
+        ('ยืนยันนัดหมาย', _ProgressState.upcoming),
+      ],
+      CustomerBookingStatus.quoteSent => const [
+        ('ส่งคำขอแล้ว', _ProgressState.completed),
+        ('ช่างรับคำขอ', _ProgressState.completed),
+        ('เสนอราคา', _ProgressState.completed),
+        ('ยืนยันนัดหมาย', _ProgressState.current),
+      ],
       CustomerBookingStatus.accepted => const [
         ('ส่งคำขอแล้ว', _ProgressState.completed),
         ('ช่างตอบรับแล้ว', _ProgressState.completed),

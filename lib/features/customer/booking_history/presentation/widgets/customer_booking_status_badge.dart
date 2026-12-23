@@ -12,6 +12,8 @@ class CustomerBookingStatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (status) {
       CustomerBookingStatus.pending => AppColors.warning,
+      CustomerBookingStatus.awaitingQuote => const Color(0xFF8255C7),
+      CustomerBookingStatus.quoteSent => const Color(0xFFB77900),
       CustomerBookingStatus.accepted => AppColors.info,
       CustomerBookingStatus.inProgress => AppColors.brand,
       CustomerBookingStatus.completed => AppColors.success,

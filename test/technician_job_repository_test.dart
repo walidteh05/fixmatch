@@ -16,11 +16,39 @@ void main() {
   group('TechnicianJobStatus', () {
     test('parses supported booking statuses into the correct sections', () {
       expect(TechnicianJobStatus.fromDatabase('pending').section, 'New');
+      expect(TechnicianJobStatus.fromDatabase('awaiting_quote').section, 'New');
+      expect(TechnicianJobStatus.fromDatabase('quote_sent').section, 'New');
+      expect(
+        TechnicianJobStatus.fromDatabase('awaiting_quote').label,
+        'รอเสนอราคา',
+      );
+      expect(
+        TechnicianJobStatus.fromDatabase('quote_sent').label,
+        'รอลูกค้ายืนยันราคา',
+      );
       expect(TechnicianJobStatus.fromDatabase('accepted').section, 'Active');
       expect(TechnicianJobStatus.fromDatabase('in_progress').section, 'Active');
       expect(TechnicianJobStatus.fromDatabase('rejected').section, 'History');
       expect(TechnicianJobStatus.fromDatabase('cancelled').section, 'History');
       expect(TechnicianJobStatus.fromDatabase('completed').section, 'History');
+    });
+
+    test('maps all eight database status values without changing strings', () {
+      const cases = <String, TechnicianJobStatus>{
+        'pending': TechnicianJobStatus.pending,
+        'awaiting_quote': TechnicianJobStatus.awaitingQuote,
+        'quote_sent': TechnicianJobStatus.quoteSent,
+        'accepted': TechnicianJobStatus.accepted,
+        'in_progress': TechnicianJobStatus.inProgress,
+        'completed': TechnicianJobStatus.completed,
+        'rejected': TechnicianJobStatus.rejected,
+        'cancelled': TechnicianJobStatus.cancelled,
+      };
+      for (final entry in cases.entries) {
+        final status = TechnicianJobStatus.fromDatabase(entry.key);
+        expect(status, entry.value);
+        expect(status.databaseValue, entry.key);
+      }
     });
 
     test('rejects a booking status not supported by the schema', () {

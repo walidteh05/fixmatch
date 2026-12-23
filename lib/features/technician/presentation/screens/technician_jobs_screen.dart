@@ -51,6 +51,13 @@ class _TechnicianJobsScreenState extends ConsumerState<TechnicianJobsScreen>
     final pendingCount = jobs
         ?.where((job) => job.status == TechnicianJobStatus.pending)
         .length;
+    final newCount = jobs?.where((job) => job.status.section == 'New').length;
+    final activeCount = jobs
+        ?.where((job) => job.status.section == 'Active')
+        .length;
+    final historyCount = jobs
+        ?.where((job) => job.status.section == 'History')
+        .length;
 
     return Scaffold(
       backgroundColor: AppColors.customerBackground,
@@ -59,7 +66,13 @@ class _TechnicianJobsScreenState extends ConsumerState<TechnicianJobsScreen>
         child: Column(
           children: [
             _JobsHeader(pendingCount: pendingCount),
-            _JobsTabBar(controller: _tabController, pendingCount: pendingCount),
+            _JobsTabBar(
+              controller: _tabController,
+              pendingCount: pendingCount,
+              newCount: newCount,
+              activeCount: activeCount,
+              historyCount: historyCount,
+            ),
             Expanded(
               child: jobsState.when(
                 loading: () => const _JobsLoading(),
@@ -84,9 +97,7 @@ class _TechnicianJobsScreenState extends ConsumerState<TechnicianJobsScreen>
                       key: const PageStorageKey('technicianJobsTab-new'),
                       tabIndex: 0,
                       jobs: items
-                          .where(
-                            (job) => job.status == TechnicianJobStatus.pending,
-                          )
+                          .where((job) => job.status.section == 'New')
                           .toList(),
                       emptyTitle: 'ยังไม่มีคำขอใหม่',
                       emptyDescription: 'เมื่อมีลูกค้าส่งคำขอ งานจะแสดงที่นี่',
@@ -112,12 +123,7 @@ class _TechnicianJobsScreenState extends ConsumerState<TechnicianJobsScreen>
                       key: const PageStorageKey('technicianJobsTab-history'),
                       tabIndex: 2,
                       jobs: items
-                          .where(
-                            (job) =>
-                                job.status == TechnicianJobStatus.completed ||
-                                job.status == TechnicianJobStatus.cancelled ||
-                                job.status == TechnicianJobStatus.rejected,
-                          )
+                          .where((job) => job.status.section == 'History')
                           .toList(),
                       emptyTitle: 'ยังไม่มีประวัติงาน',
                       emptyDescription: null,
@@ -273,10 +279,19 @@ class _JobsHeader extends StatelessWidget {
 }
 
 class _JobsTabBar extends StatelessWidget {
-  const _JobsTabBar({required this.controller, required this.pendingCount});
+  const _JobsTabBar({
+    required this.controller,
+    required this.pendingCount,
+    required this.newCount,
+    required this.activeCount,
+    required this.historyCount,
+  });
 
   final TabController controller;
   final int? pendingCount;
+  final int? newCount;
+  final int? activeCount;
+  final int? historyCount;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -300,10 +315,18 @@ class _JobsTabBar extends StatelessWidget {
       tabs: [
         Tab(
           key: const ValueKey('technicianJobsTab-0'),
-          text: pendingCount == null ? 'คำขอใหม่' : 'คำขอใหม่ ($pendingCount)',
+          text: newCount == null ? 'คำขอใหม่' : 'คำขอใหม่ ($newCount)',
         ),
-        const Tab(key: ValueKey('technicianJobsTab-1'), text: 'งานปัจจุบัน'),
-        const Tab(key: ValueKey('technicianJobsTab-2'), text: 'ประวัติ'),
+        Tab(
+          key: const ValueKey('technicianJobsTab-1'),
+          text: activeCount == null
+              ? 'งานปัจจุบัน'
+              : 'งานปัจจุบัน ($activeCount)',
+        ),
+        Tab(
+          key: const ValueKey('technicianJobsTab-2'),
+          text: historyCount == null ? 'ประวัติ' : 'ประวัติ ($historyCount)',
+        ),
       ],
     ),
   );

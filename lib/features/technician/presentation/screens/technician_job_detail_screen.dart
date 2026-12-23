@@ -206,6 +206,8 @@ class _TechnicianJobDetailScreenState
           TechnicianJobStatus.completed => 'บันทึกว่างานเสร็จสิ้นแล้ว',
           TechnicianJobStatus.accepted => 'ไม่สามารถรับคำขอโดยตรงได้',
           TechnicianJobStatus.pending ||
+          TechnicianJobStatus.awaitingQuote ||
+          TechnicianJobStatus.quoteSent ||
           TechnicianJobStatus.cancelled => 'อัปเดตสถานะการจองแล้ว',
         });
       }
@@ -977,6 +979,44 @@ class _StickyActions extends StatelessWidget {
           ),
         ),
       ],
+      TechnicianJobStatus.awaitingQuote => [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('chatTechnicianCustomerDisabled'),
+            onPressed: null,
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            label: const Text('แชตกับลูกค้า'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            key: const ValueKey('prepareTechnicianQuoteDisabled'),
+            onPressed: null,
+            icon: const Icon(Icons.request_quote_outlined),
+            label: const Text('เสนอราคา'),
+          ),
+        ),
+      ],
+      TechnicianJobStatus.quoteSent => [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const ValueKey('chatTechnicianCustomerQuoteSentDisabled'),
+            onPressed: null,
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            label: const Text('แชตกับลูกค้า'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.icon(
+            key: const ValueKey('viewTechnicianQuoteDisabled'),
+            onPressed: null,
+            icon: const Icon(Icons.request_quote_outlined),
+            label: const Text('ดูใบเสนอราคา'),
+          ),
+        ),
+      ],
       TechnicianJobStatus.accepted => [
         Expanded(
           child: FilledButton.icon(
@@ -1410,6 +1450,16 @@ _DetailStatusVisual _statusVisual(TechnicianJobStatus status) =>
         'รอตอบกลับ',
         Color(0xFFFFE9D5),
         Color(0xFFB45309),
+      ),
+      TechnicianJobStatus.awaitingQuote => const _DetailStatusVisual(
+        'รอเสนอราคา',
+        Color(0xFFF1E8FF),
+        Color(0xFF7652B8),
+      ),
+      TechnicianJobStatus.quoteSent => const _DetailStatusVisual(
+        'รอลูกค้ายืนยันราคา',
+        Color(0xFFFFF4CC),
+        Color(0xFF9A6700),
       ),
       TechnicianJobStatus.accepted => const _DetailStatusVisual(
         'ยืนยันนัดหมายแล้ว',

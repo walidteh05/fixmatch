@@ -1,5 +1,7 @@
 enum CustomerBookingStatus {
   pending('pending', 'รอช่างตอบกลับ'),
+  awaitingQuote('awaiting_quote', 'รอช่างเสนอราคา'),
+  quoteSent('quote_sent', 'รอยืนยันราคา'),
   accepted('accepted', 'ยืนยันนัดหมายแล้ว'),
   rejected('rejected', 'ช่างปฏิเสธงาน'),
   cancelled('cancelled', 'ยกเลิกแล้ว'),
@@ -12,7 +14,7 @@ enum CustomerBookingStatus {
   final String label;
 
   bool get isUpcomingOrActive => switch (this) {
-    pending || accepted || inProgress => true,
+    pending || awaitingQuote || quoteSent || accepted || inProgress => true,
     rejected || cancelled || completed => false,
   };
 
@@ -20,6 +22,8 @@ enum CustomerBookingStatus {
 
   static CustomerBookingStatus fromDatabase(String value) => switch (value) {
     'pending' => pending,
+    'awaiting_quote' => awaitingQuote,
+    'quote_sent' => quoteSent,
     'accepted' => accepted,
     'rejected' => rejected,
     'cancelled' => cancelled,

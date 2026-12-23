@@ -30,6 +30,14 @@ void main() {
     _setTallViewport(tester);
     final repository = _FakeTechnicianJobRepository([
       _job(_pendingId, TechnicianJobStatus.pending),
+      _job(
+        '99999999-9999-4999-8999-999999999991',
+        TechnicianJobStatus.awaitingQuote,
+      ),
+      _job(
+        '99999999-9999-4999-8999-999999999992',
+        TechnicianJobStatus.quoteSent,
+      ),
       _job(_acceptedId, TechnicianJobStatus.accepted),
       _job(
         '66666666-6666-4666-8666-666666666666',
@@ -49,11 +57,14 @@ void main() {
     await tester.pumpWidget(_jobsApp(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('คำขอใหม่ (1)'), findsOneWidget);
-    expect(find.text('งานปัจจุบัน'), findsOneWidget);
-    expect(find.text('ประวัติ'), findsOneWidget);
+    expect(find.text('คำขอใหม่ (3)'), findsOneWidget);
+    expect(find.text('งานปัจจุบัน (2)'), findsOneWidget);
+    expect(find.text('ประวัติ (3)'), findsOneWidget);
     expect(find.text('รอตอบกลับ'), findsOneWidget);
-    expect(find.text('Air conditioning'), findsOneWidget);
+    expect(find.text('รอเสนอราคา'), findsOneWidget);
+    expect(find.text('รอลูกค้ายืนยันราคา'), findsOneWidget);
+    expect(find.text('มี 1 คำขอรอคุณตอบกลับ'), findsOneWidget);
+    expect(find.text('Air conditioning'), findsNWidgets(3));
     expect(find.textContaining('#22222222'), findsOneWidget);
     expect(find.textContaining('private customer data'), findsNothing);
 
@@ -62,6 +73,7 @@ void main() {
     expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
     expect(find.text('กำลังดำเนินการ'), findsOneWidget);
     expect(find.text('รอตอบกลับ'), findsNothing);
+    expect(find.text('รอเสนอราคา'), findsNothing);
     expect(find.textContaining('#44444444'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('technicianJobsTab-2')));
@@ -71,6 +83,33 @@ void main() {
     expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
     expect(find.textContaining('#55555555'), findsOneWidget);
   });
+
+  testWidgets(
+    'new quote statuses remain in New tab and are not counted as pending',
+    (tester) async {
+      _setTallViewport(tester);
+      final repository = _FakeTechnicianJobRepository([
+        _job(_pendingId, TechnicianJobStatus.pending),
+        _job(_acceptedId, TechnicianJobStatus.awaitingQuote),
+        _job(_completedId, TechnicianJobStatus.quoteSent),
+      ]);
+      await tester.pumpWidget(_jobsApp(repository));
+      await tester.pumpAndSettle();
+
+      expect(find.text('คำขอใหม่ (3)'), findsOneWidget);
+      expect(find.text('มี 1 คำขอรอคุณตอบกลับ'), findsOneWidget);
+      expect(find.text('รอเสนอราคา'), findsOneWidget);
+      expect(find.text('รอลูกค้ายืนยันราคา'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('technicianJob-$_acceptedId')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('technicianJob-$_completedId')),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('shows an empty state when no jobs are assigned', (tester) async {
     await tester.pumpWidget(_jobsApp(_FakeTechnicianJobRepository([])));

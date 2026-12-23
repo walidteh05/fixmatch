@@ -252,6 +252,20 @@ void main() {
         ),
         throwsArgumentError,
       );
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.awaitingQuote,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        repository.transition(
+          bookingId: _bookingId,
+          targetStatus: TechnicianJobStatus.quoteSent,
+        ),
+        throwsArgumentError,
+      );
       expect(calls, 0);
     });
 
