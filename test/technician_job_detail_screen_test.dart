@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/app/theme/app_colors.dart';
 import 'package:fixmatch/app/theme/app_theme.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
@@ -127,10 +129,10 @@ void main() {
     expect(
       tester
           .widget<IconButton>(
-            find.byKey(const ValueKey('technicianBookingChatDisabled')),
+            find.byKey(const ValueKey('technicianBookingChat')),
           )
           .onPressed,
-      isNull,
+      isNotNull,
     );
     await tester.pumpWidget(
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.accepted),
@@ -152,6 +154,69 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('startTechnicianWork')), findsNothing);
+  });
+
+  testWidgets('technician detail chat controls open the same booking room', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final router = GoRouter(
+      initialLocation: '/technician/jobs/$_bookingId',
+      routes: [
+        GoRoute(
+          path: '/technician/jobs/:bookingId',
+          name: AppRoute.technicianJobDetail,
+          builder: (context, state) => TechnicianJobDetailScreen(
+            bookingId: state.pathParameters['bookingId']!,
+          ),
+        ),
+        GoRoute(
+          path: '/technician/chat/:bookingId',
+          name: AppRoute.technicianChatRoom,
+          builder: (context, state) =>
+              Scaffold(body: Text('chat:${state.pathParameters['bookingId']}')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_technician),
+          technicianJobRepositoryProvider.overrideWithValue(
+            _FakeRepository()..status = TechnicianJobStatus.awaitingQuote,
+          ),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(_FakeImagesDataSource(count: 0)),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('technicianBookingChat')));
+    await tester.pumpAndSettle();
+    expect(find.text('chat:$_bookingId'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('chatTechnicianCustomer')));
+    await tester.pumpAndSettle();
+    expect(find.text('chat:$_bookingId'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
+          )
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('accept confirms and sends only awaiting_quote', (tester) async {
@@ -622,24 +687,22 @@ void main() {
       );
       if (entry.key == TechnicianJobStatus.awaitingQuote) {
         final chat = tester.widget<OutlinedButton>(
-          find.byKey(const ValueKey('chatTechnicianCustomerDisabled')),
+          find.byKey(const ValueKey('chatTechnicianCustomer')),
         );
         final quote = tester.widget<FilledButton>(
           find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
         );
-        expect(chat.onPressed, isNull);
+        expect(chat.onPressed, isNotNull);
         expect(quote.onPressed, isNull);
       }
       if (entry.key == TechnicianJobStatus.quoteSent) {
         expect(
           tester
               .widget<OutlinedButton>(
-                find.byKey(
-                  const ValueKey('chatTechnicianCustomerQuoteSentDisabled'),
-                ),
+                find.byKey(const ValueKey('chatTechnicianCustomerQuoteSent')),
               )
               .onPressed,
-          isNull,
+          isNotNull,
         );
         expect(
           tester

@@ -39,42 +39,47 @@ class CustomerNavigationBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(17),
       ),
       onDestinationSelected: (index) {
+        if (index == selectedIndex) return;
         final destination = switch (index) {
           0 => AppRoute.customerHome,
           1 => AppRoute.customerExplore,
           2 => AppRoute.customerBookings,
+          3 => AppRoute.customerMessages,
           4 => AppRoute.customerAccountProfile,
           _ => null,
         };
-        if (destination != null) context.goNamed(destination);
+        if (destination == AppRoute.customerMessages) {
+          context.pushNamed(AppRoute.customerMessages);
+        } else if (destination != null) {
+          context.goNamed(destination);
+        }
       },
       destinations: const [
-      NavigationDestination(
-        icon: Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home_rounded),
-        label: '\u0e2b\u0e19\u0e49\u0e32\u0e2b\u0e25\u0e31\u0e01',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.search_rounded),
-        selectedIcon: Icon(Icons.travel_explore_rounded),
-        label: '\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e0a\u0e48\u0e32\u0e07',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.calendar_month_outlined),
-        selectedIcon: Icon(Icons.calendar_month_rounded),
-        label: '\u0e01\u0e32\u0e23\u0e08\u0e2d\u0e07',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.chat_bubble_outline_rounded),
-        selectedIcon: Icon(Icons.chat_bubble_rounded),
-        label: '\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21',
-        enabled: false,
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.person_outline_rounded),
-        selectedIcon: Icon(Icons.person_rounded),
-        label: '\u0e1a\u0e31\u0e0d\u0e0a\u0e35',
-      ),
+        NavigationDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home_rounded),
+          label: '\u0e2b\u0e19\u0e49\u0e32\u0e2b\u0e25\u0e31\u0e01',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.search_rounded),
+          selectedIcon: Icon(Icons.travel_explore_rounded),
+          label: '\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e0a\u0e48\u0e32\u0e07',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.calendar_month_outlined),
+          selectedIcon: Icon(Icons.calendar_month_rounded),
+          label: '\u0e01\u0e32\u0e23\u0e08\u0e2d\u0e07',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.chat_bubble_outline_rounded),
+          selectedIcon: Icon(Icons.chat_bubble_rounded),
+          label: '\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.person_outline_rounded),
+          selectedIcon: Icon(Icons.person_rounded),
+          label: '\u0e1a\u0e31\u0e0d\u0e0a\u0e35',
+        ),
       ],
     ),
   );

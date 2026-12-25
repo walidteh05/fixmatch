@@ -18,6 +18,8 @@ import '../../features/customer/presentation/screens/customer_profile_screen.dar
 import '../../features/customer/presentation/screens/customer_account_profile_screen.dart';
 import '../../features/customer/presentation/screens/technician_detail_screen.dart';
 import '../../features/customer/presentation/widgets/customer_theme_scope.dart';
+import '../../features/chat/presentation/screens/chat_inbox_screen.dart';
+import '../../features/chat/presentation/screens/chat_room_screen.dart';
 import '../../features/customer/data/customer_marketplace_repository.dart';
 import '../../features/customer/booking/presentation/screens/customer_booking_screen.dart';
 import '../../features/customer/booking/presentation/screens/booking_confirmation_screen.dart';
@@ -154,13 +156,17 @@ bool _isAuthEntryRoute(String path) => const {
 
 bool _isCustomerRoute(String path) =>
     path.startsWith('/customer') ||
-    (path.startsWith('/technician/') && !path.startsWith('/technician/jobs/'));
+    (path.startsWith('/technician/') &&
+        !path.startsWith('/technician/jobs/') &&
+        !path.startsWith('/technician/chat/'));
 
 bool _isTechnicianRoute(String path) =>
     path == '/technician-home' ||
     path == '/technician-profile' ||
     path == '/technician-services' ||
     path == '/technician-jobs' ||
+    path == '/technician-messages' ||
+    path.startsWith('/technician/chat/') ||
     path.startsWith('/technician/jobs/') ||
     path == '/pending-approval' ||
     path == '/technician-rejected' ||
@@ -221,6 +227,8 @@ String? authRedirectForPath({
             path == '/technician-profile' ||
             path == '/technician-services' ||
             path == '/technician-jobs' ||
+            path == '/technician-messages' ||
+            path.startsWith('/technician/chat/') ||
             path.startsWith('/technician/jobs/'))) {
       return null;
     }
@@ -440,6 +448,41 @@ GoRouter createAppRouter({
             const CustomerThemeScope(child: CustomerBookingHistoryScreen()),
       ),
       GoRoute(
+        path: '/customer-messages',
+        name: AppRoute.customerMessages,
+        redirect: (context, state) =>
+            Supabase.instance.client.auth.currentSession == null
+            ? '/login-email'
+            : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: ChatInboxScreen(
+            role: ChatInboxRole.customer,
+            onOpenChat: (bookingId) => context.pushNamed(
+              AppRoute.customerChatRoom,
+              pathParameters: {'bookingId': bookingId},
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/customer/chat/:bookingId',
+        name: AppRoute.customerChatRoom,
+        redirect: (context, state) =>
+            Supabase.instance.client.auth.currentSession == null
+            ? '/login-email'
+            : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: ChatRoomScreen(
+            bookingId: state.pathParameters['bookingId']!,
+            role: ChatRoomRole.customer,
+            onOpenBooking: (bookingId) => context.pushNamed(
+              AppRoute.customerBookingDetail,
+              pathParameters: {'bookingId': bookingId},
+            ),
+          ),
+        ),
+      ),
+      GoRoute(
         path: '/customer/bookings/:bookingId',
         name: AppRoute.customerBookingDetail,
         redirect: (context, state) =>
@@ -475,6 +518,35 @@ GoRouter createAppRouter({
         name: AppRoute.technicianJobs,
         redirect: (context, state) => technicianRedirect(),
         builder: (context, state) => const TechnicianJobsScreen(),
+      ),
+      GoRoute(
+        path: '/technician-messages',
+        name: AppRoute.technicianMessages,
+        redirect: (context, state) => technicianRedirect(),
+        builder: (context, state) => ChatInboxScreen(
+          role: ChatInboxRole.technician,
+          onOpenChat: (bookingId) => context.pushNamed(
+            AppRoute.technicianChatRoom,
+            pathParameters: {'bookingId': bookingId},
+          ),
+          onNavigateHome: () => context.goNamed(AppRoute.technicianHome),
+          onNavigateJobs: () => context.goNamed(AppRoute.technicianJobs),
+          onNavigateProfile: () =>
+              context.pushNamed(AppRoute.technicianProfile),
+        ),
+      ),
+      GoRoute(
+        path: '/technician/chat/:bookingId',
+        name: AppRoute.technicianChatRoom,
+        redirect: (context, state) => technicianRedirect(),
+        builder: (context, state) => ChatRoomScreen(
+          bookingId: state.pathParameters['bookingId']!,
+          role: ChatRoomRole.technician,
+          onOpenBooking: (bookingId) => context.pushNamed(
+            AppRoute.technicianJobDetail,
+            pathParameters: {'bookingId': bookingId},
+          ),
+        ),
       ),
       GoRoute(
         path: '/technician/jobs/:bookingId',

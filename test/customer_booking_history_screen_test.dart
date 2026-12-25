@@ -477,6 +477,59 @@ void main() {
     expect(find.text('คัดลอกรหัสการจองแล้ว'), findsOneWidget);
   });
 
+  testWidgets(
+    'customer booking details opens shared chat with the same booking id',
+    (tester) async {
+      final repository = _FakeHistoryRepository([
+        _booking(_pendingId, CustomerBookingStatus.pending),
+      ]);
+      final router = GoRouter(
+        initialLocation: '/customer/bookings/$_pendingId',
+        routes: [
+          GoRoute(
+            path: '/customer/bookings/:bookingId',
+            name: AppRoute.customerBookingDetail,
+            builder: (context, state) => CustomerBookingDetailScreen(
+              bookingId: state.pathParameters['bookingId']!,
+            ),
+          ),
+          GoRoute(
+            path: '/customer/chat/:bookingId',
+            name: AppRoute.customerChatRoom,
+            builder: (context, state) => Scaffold(
+              body: Text('chat:${state.pathParameters['bookingId']}'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(_customer),
+            customerBookingHistoryRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+            customerBookingImagesRepositoryProvider.overrideWithValue(
+              CustomerBookingImagesRepository(
+                _FakeCustomerBookingImagesDataSource([]),
+              ),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('customerBookingChat')));
+      await tester.pumpAndSettle();
+      expect(find.text('chat:$_pendingId'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('customerBookingChat')), findsOneWidget);
+    },
+  );
+
   testWidgets('details remain usable on narrow, standard and wide screens', (
     tester,
   ) async {

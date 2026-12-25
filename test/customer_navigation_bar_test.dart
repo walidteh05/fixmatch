@@ -14,7 +14,9 @@ void main() {
     expect(_selectedIndex(tester), 0);
 
     for (var repeat = 0; repeat < 3; repeat++) {
-      await tester.tap(find.text('\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e0a\u0e48\u0e32\u0e07'));
+      await tester.tap(
+        find.text('\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e0a\u0e48\u0e32\u0e07'),
+      );
       await tester.pumpAndSettle();
       expect(_selectedIndex(tester), 1);
 
@@ -35,7 +37,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(_selectedIndex(tester), 4);
 
-    await tester.tap(find.text('\u0e2b\u0e19\u0e49\u0e32\u0e2b\u0e25\u0e31\u0e01'));
+    await tester.tap(
+      find.text('\u0e2b\u0e19\u0e49\u0e32\u0e2b\u0e25\u0e31\u0e01'),
+    );
+    await tester.pumpAndSettle();
+    expect(_selectedIndex(tester), 0);
+
+    await tester.tap(find.text('\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21'));
+    await tester.pumpAndSettle();
+    expect(_selectedIndex(tester), 3);
+    router.pop();
     await tester.pumpAndSettle();
     expect(_selectedIndex(tester), 0);
 
@@ -43,7 +54,7 @@ void main() {
       find.byType(NavigationDestination),
     );
     expect(destinations, hasLength(5));
-    expect(destinations.elementAt(3).enabled, isFalse);
+    expect(destinations.elementAt(3).enabled, isTrue);
     router.dispose();
   });
 }
@@ -68,6 +79,11 @@ GoRouter _createRouter() => GoRouter(
       path: '/bookings',
       name: AppRoute.customerBookings,
       builder: (_, _) => const _Destination(index: 2),
+    ),
+    GoRoute(
+      path: '/messages',
+      name: AppRoute.customerMessages,
+      builder: (_, _) => const _Destination(index: 3),
     ),
     GoRoute(
       path: '/profile',

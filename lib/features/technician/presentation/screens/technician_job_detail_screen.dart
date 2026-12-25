@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../features/customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
@@ -31,6 +33,7 @@ class TechnicianJobDetailScreen extends ConsumerStatefulWidget {
 class _TechnicianJobDetailScreenState
     extends ConsumerState<TechnicianJobDetailScreen> {
   bool _submitting = false;
+  bool _openingChat = false;
   bool _dialogOpen = false;
   TechnicianJobStatus? _serverConfirmedStatus;
   TechnicianJobDetail? _lastKnownJob;
@@ -135,7 +138,21 @@ class _TechnicianJobDetailScreenState
       userId: userId,
       target: TechnicianJobStatus.completed,
     ),
+    onOpenChat: _openChatRoom,
   );
+
+  Future<void> _openChatRoom() async {
+    if (_openingChat || !mounted) return;
+    _openingChat = true;
+    try {
+      await context.pushNamed(
+        AppRoute.technicianChatRoom,
+        pathParameters: {'bookingId': widget.bookingId},
+      );
+    } finally {
+      _openingChat = false;
+    }
+  }
 
   Future<void> _confirmAcceptRequest(String userId) async {
     if (_submitting || _dialogOpen) return;
@@ -424,6 +441,7 @@ class _JobDetailBody extends StatelessWidget {
     required this.onWithdraw,
     required this.onStart,
     required this.onComplete,
+    required this.onOpenChat,
   });
 
   final TechnicianJobDetail job;
@@ -435,6 +453,7 @@ class _JobDetailBody extends StatelessWidget {
   final VoidCallback onWithdraw;
   final VoidCallback onStart;
   final VoidCallback onComplete;
+  final VoidCallback onOpenChat;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -455,6 +474,7 @@ class _JobDetailBody extends StatelessWidget {
                 const SizedBox(height: 12),
                 _CustomerInformationCard(
                   customerDisplayName: job.customerDisplayName,
+                  onOpenChat: onOpenChat,
                 ),
                 const SizedBox(height: 12),
                 _AppointmentCard(scheduledAt: job.scheduledAt),
@@ -505,6 +525,7 @@ class _JobDetailBody extends StatelessWidget {
         onReject: onReject,
         onStart: onStart,
         onComplete: onComplete,
+        onOpenChat: onOpenChat,
       ),
     ],
   );
@@ -635,9 +656,13 @@ class _BookingHero extends StatelessWidget {
 }
 
 class _CustomerInformationCard extends StatelessWidget {
-  const _CustomerInformationCard({required this.customerDisplayName});
+  const _CustomerInformationCard({
+    required this.customerDisplayName,
+    required this.onOpenChat,
+  });
 
   final String? customerDisplayName;
+  final VoidCallback onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -703,23 +728,19 @@ class _CustomerInformationCard extends StatelessWidget {
               ],
             ),
           ),
-          Tooltip(
-            message: 'ระบบแชตยังไม่เปิดให้ใช้งาน',
-            child: IconButton.filled(
-              key: const ValueKey('technicianBookingChatDisabled'),
-              onPressed: null,
-              tooltip: 'ระบบแชตยังไม่เปิดให้ใช้งาน',
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.brandSoft,
-                disabledBackgroundColor: AppColors.brandSoft,
-                disabledForegroundColor: AppColors.brand,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                fixedSize: const Size(48, 48),
+          IconButton.filled(
+            key: const ValueKey('technicianBookingChat'),
+            onPressed: onOpenChat,
+            tooltip: 'แชตกับลูกค้า',
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.brandSoft,
+              foregroundColor: AppColors.brand,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
-              icon: const _ChatDotsIcon(),
+              fixedSize: const Size(48, 48),
             ),
+            icon: const _ChatDotsIcon(),
           ),
         ],
       ),
@@ -1087,6 +1108,7 @@ class _StickyActions extends StatelessWidget {
     required this.onReject,
     required this.onStart,
     required this.onComplete,
+    required this.onOpenChat,
   });
 
   final TechnicianJobDetail job;
@@ -1096,6 +1118,7 @@ class _StickyActions extends StatelessWidget {
   final VoidCallback onReject;
   final VoidCallback onStart;
   final VoidCallback onComplete;
+  final VoidCallback onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -1131,8 +1154,8 @@ class _StickyActions extends StatelessWidget {
       TechnicianJobStatus.awaitingQuote => [
         Expanded(
           child: OutlinedButton.icon(
-            key: const ValueKey('chatTechnicianCustomerDisabled'),
-            onPressed: null,
+            key: const ValueKey('chatTechnicianCustomer'),
+            onPressed: onOpenChat,
             icon: const Icon(Icons.chat_bubble_outline_rounded),
             label: const Text('แชตกับลูกค้า'),
           ),
@@ -1150,8 +1173,8 @@ class _StickyActions extends StatelessWidget {
       TechnicianJobStatus.quoteSent => [
         Expanded(
           child: OutlinedButton.icon(
-            key: const ValueKey('chatTechnicianCustomerQuoteSentDisabled'),
-            onPressed: null,
+            key: const ValueKey('chatTechnicianCustomerQuoteSent'),
+            onPressed: onOpenChat,
             icon: const Icon(Icons.chat_bubble_outline_rounded),
             label: const Text('แชตกับลูกค้า'),
           ),

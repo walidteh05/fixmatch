@@ -141,6 +141,7 @@ class _TechnicianJobsScreenState extends ConsumerState<TechnicianJobsScreen>
         selected: TechnicianBottomNavTab.jobs,
         onHome: () => context.goNamed(AppRoute.technicianHome),
         onJobs: () => context.goNamed(AppRoute.technicianJobs),
+        onMessages: () => context.pushNamed(AppRoute.technicianMessages),
         onProfile: () => context.pushNamed(AppRoute.technicianProfile),
       ),
     );

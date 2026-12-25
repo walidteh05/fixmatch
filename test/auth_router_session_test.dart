@@ -42,6 +42,30 @@ void main() {
       );
       expect(
         authRedirectForPath(
+          path: '/customer-messages',
+          hasSession: false,
+          destination: null,
+        ),
+        '/login-email',
+      );
+      expect(
+        authRedirectForPath(
+          path: '/technician-messages',
+          hasSession: false,
+          destination: null,
+        ),
+        '/login-email',
+      );
+      expect(
+        authRedirectForPath(
+          path: '/technician/chat/booking-1',
+          hasSession: false,
+          destination: null,
+        ),
+        '/login-email',
+      );
+      expect(
+        authRedirectForPath(
           path: '/login-email',
           hasSession: false,
           destination: null,
@@ -114,6 +138,22 @@ void main() {
           path: '/technician-application',
           hasSession: true,
           destination: '/pending-approval',
+        ),
+        isNull,
+      );
+      expect(
+        authRedirectForPath(
+          path: '/technician-messages',
+          hasSession: true,
+          destination: '/technician-home',
+        ),
+        isNull,
+      );
+      expect(
+        authRedirectForPath(
+          path: '/technician/chat/booking-1',
+          hasSession: true,
+          destination: '/technician-home',
         ),
         isNull,
       );

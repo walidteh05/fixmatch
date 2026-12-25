@@ -5,8 +5,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../../app/router/app_routes.dart';
 import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
 import '../../../../auth/application/auth_providers.dart';
@@ -29,6 +31,20 @@ class CustomerBookingDetailScreen extends ConsumerStatefulWidget {
 class _CustomerBookingDetailScreenState
     extends ConsumerState<CustomerBookingDetailScreen> {
   bool _submitting = false;
+  bool _openingChat = false;
+
+  Future<void> _openChatRoom() async {
+    if (_openingChat || !mounted) return;
+    _openingChat = true;
+    try {
+      await context.pushNamed(
+        AppRoute.customerChatRoom,
+        pathParameters: {'bookingId': widget.bookingId},
+      );
+    } finally {
+      _openingChat = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +64,7 @@ class _CustomerBookingDetailScreenState
       body: SafeArea(
         bottom: false,
         child: booking != null
-            ? _BookingDetails(booking: booking)
+            ? _BookingDetails(booking: booking, onOpenChat: _openChatRoom)
             : detail.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, stackTrace) => _DetailMessage(
@@ -252,9 +268,10 @@ class _CancellationRefresh {
 }
 
 class _BookingDetails extends StatelessWidget {
-  const _BookingDetails({required this.booking});
+  const _BookingDetails({required this.booking, required this.onOpenChat});
 
   final CustomerBookingHistoryItem booking;
+  final VoidCallback onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -282,7 +299,7 @@ class _BookingDetails extends StatelessWidget {
               children: [
                 _BookingSummary(booking: booking),
                 const SizedBox(height: 12),
-                _TechnicianCard(booking: booking),
+                _TechnicianCard(booking: booking, onOpenChat: onOpenChat),
                 const SizedBox(height: 12),
                 _ProblemCard(
                   bookingId: booking.bookingId,
@@ -562,9 +579,10 @@ class _ProgressMarker extends StatelessWidget {
 }
 
 class _TechnicianCard extends StatelessWidget {
-  const _TechnicianCard({required this.booking});
+  const _TechnicianCard({required this.booking, required this.onOpenChat});
 
   final CustomerBookingHistoryItem booking;
+  final VoidCallback onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -613,6 +631,21 @@ class _TechnicianCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            key: const ValueKey('customerBookingChat'),
+            onPressed: onOpenChat,
+            tooltip: 'แชตกับช่าง',
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.brandSoft,
+              foregroundColor: AppColors.brand,
+              fixedSize: const Size(48, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.chat_bubble_rounded),
           ),
         ],
       ),

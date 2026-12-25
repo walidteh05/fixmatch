@@ -1,0 +1,1865 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:fixmatch/features/chat/application/chat_providers.dart';
+import 'package:fixmatch/features/chat/data/chat_image_repository.dart';
+import 'package:fixmatch/features/chat/data/chat_repository.dart';
+import 'package:fixmatch/features/chat/data/chat_realtime_service.dart';
+import 'package:fixmatch/features/chat/domain/chat_models.dart';
+import 'package:fixmatch/features/chat/presentation/screens/chat_inbox_screen.dart';
+import 'package:fixmatch/features/chat/presentation/screens/chat_room_screen.dart';
+
+import 'helpers/fake_chat_realtime_service.dart';
+
+void main() {
+  testWidgets('empty room does not create a conversation until first send', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    await _pumpRoom(tester, repository);
+
+    expect(find.text('เริ่มต้นการสนทนา'), findsOneWidget);
+    expect(
+      find.text('พูดคุยรายละเอียดงานกับคู่สนทนาได้ที่นี่'),
+      findsOneWidget,
+    );
+    expect(repository.createdConversation, isFalse);
+
+    await tester.enterText(find.byType(TextField), 'ข้อความแรก');
+    await tester.pump();
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip('ส่งข้อความ'),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pumpAndSettle();
+
+    expect(repository.createdConversation, isTrue);
+    expect(repository.sentClientIds, hasLength(1));
+    expect(find.text('ข้อความแรก'), findsOneWidget);
+  });
+
+  testWidgets('loads the Room and shows only real messages and status', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        messages: [
+          _message('m-in', body: 'สวัสดีครับ', mine: false),
+          _message('m-out', body: 'รายละเอียดงานครับ', mine: true),
+        ],
+      ),
+    );
+    await _pumpRoom(tester, repository);
+
+    expect(find.text('ช่างประปา  ·  #AB12CD34'), findsOneWidget);
+    expect(find.text('รอเสนอราคา'), findsOneWidget);
+    expect(find.text('สวัสดีครับ'), findsOneWidget);
+    expect(find.text('รายละเอียดงานครับ'), findsOneWidget);
+    expect(repository.markedMessageIds, contains('m-in'));
+  });
+
+  testWidgets('incoming realtime message refreshes the open room', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        messages: [
+          _message('first', body: 'à¸‚à¹‰à¸­à¸„à¸§à¸²à¸¡à¹€à¸”à¸´à¸¡'),
+        ],
+      ),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    expect(realtime.room?.conversationId, 'conversation-1');
+
+    final incoming = _message(
+      'incoming-live',
+      body: 'à¸ªà¸”à¸ˆà¸²à¸ Realtime',
+      mine: false,
+      at: DateTime(2026, 12, 25),
+    );
+    repository.room = _room(messages: [...repository.room.messages, incoming]);
+    realtime.room!.emit(
+      ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'incoming-live',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('à¸ªà¸”à¸ˆà¸²à¸ Realtime'), findsOneWidget);
+    await tester.ensureVisible(find.textContaining('Realtime'));
+    await tester.pumpAndSettle();
+    expect(repository.markedMessageIds, contains('incoming-live'));
+  });
+
+  testWidgets('image picker preview can be cancelled without reserving', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final imageRepository = _FakeChatImageRepository();
+    final picker = _FakeChatImagePicker(_pngFile());
+    await _pumpRoom(
+      tester,
+      repository,
+      imageRepository: imageRepository,
+      picker: picker,
+    );
+
+    await tester.tap(find.byTooltip('แนบรูปภาพ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ถ่ายรูป'), findsOneWidget);
+    expect(find.text('เลือกจากคลังภาพ'), findsOneWidget);
+    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ส่งรูปภาพ'), findsOneWidget);
+    expect(repository.imageReserveCalls, 0);
+    expect(imageRepository.uploadCalls, 0);
+
+    await tester.tap(find.byTooltip('ยกเลิกรูปภาพ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ส่งรูปภาพ'), findsNothing);
+    expect(repository.imageReserveCalls, 0);
+  });
+
+  testWidgets('image confirmation retry reuses reservation and upload', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []))
+      ..imageConfirmationFailures = 1;
+    final imageRepository = _FakeChatImageRepository();
+    await _pumpRoom(
+      tester,
+      repository,
+      imageRepository: imageRepository,
+      picker: _FakeChatImagePicker(_pngFile()),
+    );
+
+    await tester.tap(find.byTooltip('แนบรูปภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งรูปภาพ'));
+    await tester.pumpAndSettle();
+
+    expect(repository.imageReserveCalls, 1);
+    expect(imageRepository.uploadCalls, 1);
+    expect(repository.imageConfirmCalls, 1);
+    expect(find.text('ส่งไม่สำเร็จ · แตะเพื่อลองอีกครั้ง'), findsOneWidget);
+    final clientId = repository.imageClientIds.single;
+    final objectPath = imageRepository.uploadedPaths.single;
+
+    await tester.tap(find.byTooltip('ส่งอีกครั้ง'));
+    await tester.pumpAndSettle();
+    expect(repository.imageReserveCalls, 1);
+    expect(repository.imageClientIds.single, clientId);
+    expect(repository.imageConfirmCalls, 2);
+    expect(imageRepository.uploadCalls, 1);
+    expect(imageRepository.uploadedPaths.single, objectPath);
+    expect(repository.room.messages.single.type, ChatMessageType.image);
+  });
+
+  testWidgets('upload retry reuses the reserved message ID and path', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final imageRepository = _FakeChatImageRepository()..uploadFailures = 1;
+    await _pumpRoom(
+      tester,
+      repository,
+      imageRepository: imageRepository,
+      picker: _FakeChatImagePicker(_pngFile()),
+    );
+
+    await tester.tap(find.byTooltip('แนบรูปภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งรูปภาพ'));
+    await tester.pumpAndSettle();
+    expect(repository.imageReserveCalls, 1);
+    expect(imageRepository.uploadCalls, 1);
+    expect(repository.imageConfirmCalls, 0);
+    final clientId = repository.imageClientIds.single;
+    final reservedPath = imageRepository.uploadedPaths.single;
+
+    await tester.tap(find.byTooltip('ส่งอีกครั้ง'));
+    await tester.pumpAndSettle();
+    expect(repository.imageReserveCalls, 1);
+    expect(repository.imageClientIds.single, clientId);
+    expect(imageRepository.uploadCalls, 2);
+    expect(imageRepository.uploadedPaths, [reservedPath, reservedPath]);
+    expect(repository.imageConfirmCalls, 1);
+  });
+
+  testWidgets('reservation retry uses the original client_message_id', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []))
+      ..imageReservationFailures = 1;
+    final imageRepository = _FakeChatImageRepository();
+    await _pumpRoom(
+      tester,
+      repository,
+      imageRepository: imageRepository,
+      picker: _FakeChatImagePicker(_pngFile()),
+    );
+
+    await tester.tap(find.byTooltip('แนบรูปภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งรูปภาพ'));
+    await tester.pumpAndSettle();
+    expect(repository.imageReserveCalls, 1);
+    expect(imageRepository.uploadCalls, 0);
+    final clientId = repository.imageClientIds.single;
+
+    await tester.tap(find.byTooltip('ส่งอีกครั้ง'));
+    await tester.pumpAndSettle();
+    expect(repository.imageReserveCalls, 2);
+    expect(repository.imageClientIds, [clientId, clientId]);
+    expect(imageRepository.uploadCalls, 1);
+    expect(repository.imageConfirmCalls, 1);
+  });
+
+  testWidgets('booking becoming read-only during upload blocks confirmation', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final imageRepository = _FakeChatImageRepository();
+    imageRepository.onUpload = () {
+      repository.room = _room(
+        status: 'cancelled',
+        canSend: false,
+        messages: const [],
+      );
+    };
+    await _pumpRoom(
+      tester,
+      repository,
+      imageRepository: imageRepository,
+      picker: _FakeChatImagePicker(_pngFile()),
+    );
+
+    await tester.tap(find.byTooltip('แนบรูปภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ส่งรูปภาพ'));
+    await tester.pumpAndSettle();
+
+    expect(repository.imageConfirmCalls, 1);
+    expect(repository.room.canSend, isFalse);
+    expect(find.text('การจองถูกยกเลิกแล้ว'), findsOneWidget);
+    expect(find.byTooltip('ส่งอีกครั้ง'), findsNothing);
+  });
+
+  testWidgets('incoming confirmed image opens full screen viewer', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(
+      tester,
+      repository,
+      realtime: realtime,
+      imageRepository: _FakeChatImageRepository(),
+    );
+    final image = ChatMessage(
+      id: 'incoming-image',
+      conversationId: 'conversation-1',
+      isMine: false,
+      type: ChatMessageType.image,
+      deliveryStatus: ChatDeliveryStatus.sent,
+      sentAt: DateTime.now(),
+      attachment: const ChatAttachment(
+        objectPath: 'conversation-1/incoming-image.jpg',
+        contentType: 'image/jpeg',
+      ),
+    );
+    repository.room = _room(messages: [image]);
+    realtime.room!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'incoming-image',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsWidgets);
+    await tester.tap(find.byType(Image).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip('ปิดรูปภาพ'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+  });
+
+  testWidgets('image viewer uses black canvas and contained source image', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(
+      tester,
+      repository,
+      realtime: realtime,
+      imageRepository: _FakeChatImageRepository(),
+    );
+    repository.room = _room(
+      messages: [
+        ChatMessage(
+          id: 'viewer-image',
+          conversationId: 'conversation-1',
+          isMine: false,
+          type: ChatMessageType.image,
+          deliveryStatus: ChatDeliveryStatus.sent,
+          sentAt: DateTime.now(),
+          attachment: const ChatAttachment(
+            objectPath: 'conversation-1/viewer-image.jpg',
+            contentType: 'image/jpeg',
+          ),
+        ),
+      ],
+    );
+    realtime.room!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'viewer-image',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Image).first);
+    await tester.pumpAndSettle();
+
+    final dialog = tester.widget<Dialog>(find.byType(Dialog));
+    expect(dialog.backgroundColor, Colors.black);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    final viewerImage = tester.widgetList<Image>(find.byType(Image)).last;
+    expect(viewerImage.fit, BoxFit.contain);
+    expect(
+      find.ancestor(
+        of: find.byTooltip('ปิดรูปภาพ'),
+        matching: find.byType(DecoratedBox),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('ปิดรูปภาพ'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'image bubbles fit source aspect ratio within width and height limits',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final shapes = <(String, int, int)>[
+        ('portrait', 180, 480),
+        ('landscape', 900, 180),
+        ('square', 420, 420),
+        ('long portrait', 90, 1200),
+      ];
+      for (final (shape, sourceWidth, sourceHeight) in shapes) {
+        final bytes = await tester.runAsync(
+          () => _solidPng(sourceWidth, sourceHeight),
+        );
+        expect(bytes, isNotNull);
+        final objectPath = 'conversation-1/$shape.png';
+        final signedUrl = 'https://test.invalid/$objectPath';
+        await tester.runAsync(() => _cacheNetworkImage(signedUrl, bytes!));
+        final image = ChatMessage(
+          id: 'image-$shape',
+          conversationId: 'conversation-1',
+          isMine: shape == 'landscape',
+          type: ChatMessageType.image,
+          deliveryStatus: ChatDeliveryStatus.sent,
+          sentAt: DateTime.now(),
+          attachment: ChatAttachment(
+            objectPath: objectPath,
+            contentType: 'image/png',
+          ),
+        );
+        await _pumpRoom(
+          tester,
+          _FakeChatRepository(_room(messages: [image])),
+          imageRepository: _FakeChatImageRepository(),
+          settle: false,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        final imageFinder = find.byType(Image).first;
+        final imageWidget = tester.widget<Image>(imageFinder);
+        final imageSize = tester.getSize(imageFinder);
+        final clipFinder = find
+            .ancestor(of: imageFinder, matching: find.byType(ClipRRect))
+            .first;
+        final clipSize = tester.getSize(clipFinder);
+        final expectedScale = min(
+          1.0,
+          min(320 * .75 / sourceWidth, 360 / sourceHeight),
+        );
+        expect(imageWidget.fit, BoxFit.contain, reason: shape);
+        expect(
+          imageSize.width,
+          closeTo(sourceWidth * expectedScale, .1),
+          reason: shape,
+        );
+        expect(
+          imageSize.height,
+          closeTo(sourceHeight * expectedScale, .1),
+          reason: shape,
+        );
+        expect(
+          imageSize.width / imageSize.height,
+          closeTo(sourceWidth / sourceHeight, .001),
+          reason: shape,
+        );
+        expect(imageSize.width, lessThanOrEqualTo(320 * .75), reason: shape);
+        expect(imageSize.height, lessThanOrEqualTo(360), reason: shape);
+        expect(clipSize, imageSize, reason: '$shape image has no padded frame');
+        expect(tester.takeException(), isNull, reason: shape);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets('failed message footer fits a narrow screen with spaced time', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []))
+      ..sendFailures = 1;
+    await _pumpRoom(tester, repository);
+    await tester.enterText(
+      find.byType(TextField),
+      'ข้อความยาวที่ต้องคงไว้เพื่อทดลองการจัดวางสถานะส่งไม่สำเร็จ',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ส่งไม่สำเร็จ · แตะเพื่อลองอีกครั้ง'), findsOneWidget);
+    expect(find.byTooltip('ส่งอีกครั้ง'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(320, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('ส่งอีกครั้ง'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('read-only room does not offer image picker', (tester) async {
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(status: 'completed', canSend: false, messages: const []),
+      ),
+    );
+    expect(find.byTooltip('แนบรูปภาพ'), findsNothing);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+  });
+
+  testWidgets(
+    'empty room subscribes until first message creates conversation',
+    (tester) async {
+      final repository = _FakeChatRepository(
+        _room(messages: const [], conversationId: null),
+      );
+      final realtime = FakeChatRealtimeService();
+      await _pumpRoom(tester, repository, realtime: realtime);
+      expect(realtime.room?.conversationId, isNull);
+
+      repository.room = _room(
+        messages: [
+          _message('first-live', body: 'à¹€à¸£à¸´à¹ˆà¸¡à¸„à¸¸à¸¢', mine: false),
+        ],
+      );
+      realtime.room!.emit(
+        const ChatRealtimeChange(
+          table: ChatRealtimeTable.messages,
+          operation: ChatRealtimeOperation.insert,
+          conversationId: 'conversation-1',
+          messageId: 'first-live',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('à¹€à¸£à¸´à¹ˆà¸¡à¸„à¸¸à¸¢'), findsOneWidget);
+      expect(realtime.room?.conversationId, 'conversation-1');
+    },
+  );
+
+  testWidgets('realtime read state updates outgoing receipt', (tester) async {
+    final outgoing = _message(
+      'outgoing-read',
+      body: 'à¸ªà¹ˆà¸‡à¹à¸¥à¹‰à¸§',
+      mine: true,
+    );
+    final repository = _FakeChatRepository(_room(messages: [outgoing]));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    expect(find.text('ส่งแล้ว'), findsOneWidget);
+
+    repository.room = _room(
+      messages: [outgoing],
+      otherReadState: ChatReadState(
+        lastReadAt: outgoing.sentAt,
+        lastReadMessageId: outgoing.id,
+      ),
+    );
+    realtime.room!.emit(
+      ChatRealtimeChange(
+        table: ChatRealtimeTable.readStates,
+        operation: ChatRealtimeOperation.update,
+        conversationId: 'conversation-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('อ่านแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('background room does not mark incoming Realtime events read', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        messages: [
+          _message('old-mine', body: 'à¸ªà¹ˆà¸‡à¹à¸¥à¹‰à¸§', mine: true),
+        ],
+      ),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    repository.markedMessageIds.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+    repository.room = _room(
+      messages: [
+        ...repository.room.messages,
+        _message(
+          'background-incoming',
+          body: 'à¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¹€à¸›à¸´à¸”à¸­à¹ˆà¸²à¸™',
+          mine: false,
+        ),
+      ],
+    );
+    realtime.room!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'background-incoming',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.markedMessageIds, isEmpty);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(repository.markedMessageIds, contains('background-incoming'));
+  });
+
+  testWidgets('hidden room does not mark incoming Realtime events read', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    repository.markedMessageIds.clear();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('covered route')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    repository.room = _room(
+      messages: [
+        _message(
+          'hidden-incoming',
+          body: 'arrived while covered',
+          at: DateTime(2026, 12, 25),
+        ),
+      ],
+    );
+    realtime.room!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'hidden-incoming',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.markedMessageIds, isEmpty);
+  });
+
+  testWidgets('room subscription is cleaned up when the route is disposed', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final subscription = realtime.room!;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(subscription.closed, isTrue);
+  });
+
+  testWidgets('resubscribing syncs messages missed during disconnect', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final previousLoads = repository.roomLoadCount;
+    repository.room = _room(
+      messages: [
+        _message(
+          'missed-during-disconnect',
+          body: 'message after reconnect',
+          at: DateTime(2026, 12, 25),
+        ),
+      ],
+    );
+
+    realtime.room!.reconnect();
+    await tester.pumpAndSettle();
+
+    expect(repository.roomLoadCount, greaterThan(previousLoads));
+    expect(find.text('message after reconnect'), findsOneWidget);
+  });
+
+  testWidgets('a failed channel is replaced after app resume', (tester) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final disconnected = realtime.room!;
+    disconnected.disconnect();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    repository.room = _room(
+      messages: [
+        _message(
+          'after-resume',
+          body: 'visible after resume',
+          at: DateTime(2026, 12, 25),
+        ),
+      ],
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(disconnected.closed, isTrue);
+    expect(realtime.room, isNot(same(disconnected)));
+    expect(find.text('visible after resume'), findsOneWidget);
+  });
+
+  testWidgets('a transient Realtime failure retries without polling', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final failed = realtime.room!;
+
+    failed.disconnect();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(failed.closed, isTrue);
+    expect(realtime.room, isNot(same(failed)));
+  });
+
+  testWidgets('does not mark incoming messages that are off screen as read', (
+    tester,
+  ) async {
+    final messages = [
+      _message('off-screen-incoming', body: 'ข้อความเก่า', mine: false),
+      ...List.generate(
+        35,
+        (index) => _message(
+          'mine-$index',
+          body: 'ข้อความของฉัน $index',
+          mine: true,
+          at: DateTime(2026, 12, 24, 10, index),
+        ),
+      ),
+    ];
+    final repository = _FakeChatRepository(_room(messages: messages));
+    await _pumpRoom(tester, repository);
+    expect(find.text('ข้อความของฉัน 34'), findsOneWidget);
+    expect(repository.markedMessageIds, isEmpty);
+  });
+
+  testWidgets('large room opens at latest and jump action reaches the end', (
+    tester,
+  ) async {
+    final messages = List.generate(
+      55,
+      (index) => _message(
+        'scroll-$index',
+        body: index == 54 ? 'latest visible message' : 'older $index',
+        mine: index.isEven,
+        at: DateTime(2026, 12, 24, 10).add(Duration(minutes: index)),
+      ),
+    );
+    final repository = _FakeChatRepository(_room(messages: messages));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+
+    expect(find.text('latest visible message'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+    final viewport = tester.getRect(find.byType(ListView));
+    expect(
+      viewport.overlaps(tester.getRect(find.text('latest visible message'))),
+      isTrue,
+    );
+
+    for (var drag = 0; drag < 5; drag++) {
+      await tester.drag(find.byType(ListView), const Offset(0, 520));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsOneWidget);
+    final visibleOldMessage = _firstVisibleLabel(
+      tester,
+      List.generate(55, (index) => 'older $index'),
+    );
+    expect(visibleOldMessage, isNotNull);
+    for (var frame = 0; frame < 4; frame++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(_isLatestVisible(tester, visibleOldMessage!), isTrue);
+
+    final incoming = _message(
+      'scroll-live-latest',
+      body: 'new realtime message',
+      mine: false,
+      at: DateTime(2026, 12, 25),
+    );
+    repository.room = _room(messages: [...messages, incoming]);
+    realtime.room!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-1',
+        messageId: 'scroll-live-latest',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsOneWidget);
+    expect(_isLatestVisible(tester, visibleOldMessage), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('chatJumpToLatest')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+    expect(find.text('new realtime message'), findsOneWidget);
+    expect(
+      tester
+          .getRect(find.byType(ListView))
+          .overlaps(tester.getRect(find.text('new realtime message'))),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'reopening a room starts at latest instead of restoring old offset',
+    (tester) async {
+      final messages = List.generate(
+        48,
+        (index) => _message(
+          'reopen-$index',
+          body: index == 47 ? 'message after reopen' : 'prior $index',
+          at: DateTime(2026, 12, 24, 10).add(Duration(minutes: index)),
+        ),
+      );
+      final repository = _FakeChatRepository(_room(messages: messages));
+      final realtime = FakeChatRealtimeService();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatRepositoryProvider.overrideWithValue(repository),
+            chatRealtimeServiceProvider.overrideWithValue(realtime),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    key: const ValueKey('openChatRoom'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatRoomScreen(
+                          bookingId: 'booking-1',
+                          role: ChatRoomRole.customer,
+                          onOpenBooking: (_) {},
+                        ),
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> openRoom() async {
+        await tester.tap(find.byKey(const ValueKey('openChatRoom')));
+        await tester.pumpAndSettle();
+        expect(find.text('message after reopen'), findsOneWidget);
+        expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+      }
+
+      await openRoom();
+      for (var drag = 0; drag < 5; drag++) {
+        await tester.drag(find.byType(ListView), const Offset(0, 520));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chatJumpToLatest')), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+
+      await openRoom();
+      final viewport = tester.getRect(find.byType(ListView));
+      expect(
+        viewport.overlaps(tester.getRect(find.text('message after reopen'))),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('late image dimensions keep a following room pinned to latest', (
+    tester,
+  ) async {
+    final firstPath = 'conversation-1/late-landscape.png';
+    final secondPath = 'conversation-1/late-portrait.png';
+    final firstFrame = Completer<ImageInfo>();
+    final secondFrame = Completer<ImageInfo>();
+    _cachePendingNetworkImage('https://test.invalid/$firstPath', firstFrame);
+    _cachePendingNetworkImage('https://test.invalid/$secondPath', secondFrame);
+    final messages = [
+      ...List.generate(
+        12,
+        (index) => _message(
+          'before-images-$index',
+          body: 'message before images $index',
+          at: DateTime(2026, 12, 24, 10).add(Duration(minutes: index)),
+        ),
+      ),
+      for (final (id, path) in [
+        ('late-landscape', firstPath),
+        ('late-portrait', secondPath),
+      ])
+        ChatMessage(
+          id: id,
+          conversationId: 'conversation-1',
+          isMine: false,
+          type: ChatMessageType.image,
+          deliveryStatus: ChatDeliveryStatus.sent,
+          sentAt: DateTime(2026, 12, 24, 11),
+          attachment: ChatAttachment(
+            objectPath: path,
+            contentType: 'image/png',
+          ),
+        ),
+      _message(
+        'latest-after-images',
+        body: 'latest after images',
+        at: DateTime(2026, 12, 24, 12),
+      ),
+    ];
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: messages)),
+      settle: false,
+    );
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('latest after images'), findsOneWidget);
+
+    final firstImage = await tester.runAsync(() => _solidUiImage(1000, 180));
+    expect(firstImage, isNotNull);
+    firstFrame.complete(ImageInfo(image: firstImage!));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_isLatestVisible(tester, 'latest after images'), isTrue);
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+
+    final secondImage = await tester.runAsync(() => _solidUiImage(180, 900));
+    expect(secondImage, isNotNull);
+    secondFrame.complete(ImageInfo(image: secondImage!));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_isLatestVisible(tester, 'latest after images'), isTrue);
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('late image dimensions do not pull a manual reader to latest', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final firstPath = 'conversation-1/reader-image-one.png';
+    final secondPath = 'conversation-1/reader-image-two.png';
+    final firstFrame = Completer<ImageInfo>();
+    final secondFrame = Completer<ImageInfo>();
+    _cachePendingNetworkImage('https://test.invalid/$firstPath', firstFrame);
+    _cachePendingNetworkImage('https://test.invalid/$secondPath', secondFrame);
+    final beforeImages = List.generate(
+      12,
+      (index) => _message(
+        'reader-before-$index',
+        body: 'reader message $index',
+        at: DateTime(2026, 12, 24, 9).add(Duration(minutes: index)),
+      ),
+    );
+    final messages = [
+      ...beforeImages,
+      ChatMessage(
+        id: 'reader-image-one',
+        conversationId: 'conversation-1',
+        isMine: false,
+        type: ChatMessageType.image,
+        deliveryStatus: ChatDeliveryStatus.sent,
+        sentAt: DateTime(2026, 12, 24, 10),
+        attachment: ChatAttachment(
+          objectPath: firstPath,
+          contentType: 'image/png',
+        ),
+      ),
+      ChatMessage(
+        id: 'reader-image-two',
+        conversationId: 'conversation-1',
+        isMine: false,
+        type: ChatMessageType.image,
+        deliveryStatus: ChatDeliveryStatus.sent,
+        sentAt: DateTime(2026, 12, 24, 10, 1),
+        attachment: ChatAttachment(
+          objectPath: secondPath,
+          contentType: 'image/png',
+        ),
+      ),
+      _message(
+        'reader-latest',
+        body: 'reader latest message',
+        at: DateTime(2026, 12, 24, 10, 2),
+      ),
+    ];
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: messages)),
+      settle: false,
+    );
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(_isLatestVisible(tester, 'reader latest message'), isTrue);
+
+    for (var drag = 0; drag < 3; drag++) {
+      await tester.drag(find.byType(ListView), const Offset(0, 150));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    final visibleOldMessage = _firstVisibleLabel(
+      tester,
+      beforeImages.map((message) => message.body!).toList(),
+    );
+    expect(visibleOldMessage, isNotNull);
+    expect(_isLatestVisible(tester, 'reader latest message'), isFalse);
+
+    final firstImage = await tester.runAsync(() => _solidUiImage(240, 900));
+    firstFrame.complete(ImageInfo(image: firstImage!));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    for (var frame = 0; frame < 3; frame++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(_isLatestVisible(tester, visibleOldMessage!), isTrue);
+    expect(_isLatestVisible(tester, 'reader latest message'), isFalse);
+
+    final secondImage = await tester.runAsync(() => _solidUiImage(1000, 180));
+    secondFrame.complete(ImageInfo(image: secondImage!));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    for (var frame = 0; frame < 3; frame++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(_isLatestVisible(tester, visibleOldMessage), isTrue);
+    expect(_isLatestVisible(tester, 'reader latest message'), isFalse);
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a short upward drag cancels a queued image auto-follow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const objectPath = 'conversation-1/short-drag-image.png';
+    final frame = Completer<ImageInfo>();
+    _cachePendingNetworkImage('https://test.invalid/$objectPath', frame);
+    final messages = [
+      ...List.generate(
+        10,
+        (index) => _message(
+          'short-drag-$index',
+          body: 'message for scrolling $index\nsecond line',
+          at: DateTime(2026, 12, 24, 9).add(Duration(minutes: index)),
+        ),
+      ),
+      ChatMessage(
+        id: 'short-drag-image',
+        conversationId: 'conversation-1',
+        isMine: false,
+        type: ChatMessageType.image,
+        deliveryStatus: ChatDeliveryStatus.sent,
+        sentAt: DateTime(2026, 12, 24, 10),
+        attachment: const ChatAttachment(
+          objectPath: objectPath,
+          contentType: 'image/png',
+        ),
+      ),
+      _message(
+        'short-drag-latest',
+        body: 'short drag latest message',
+        at: DateTime(2026, 12, 24, 10, 1),
+      ),
+    ];
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: messages)),
+      settle: false,
+    );
+    for (var tick = 0; tick < 5; tick++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(_isLatestVisible(tester, 'short drag latest message'), isTrue);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 50));
+    await tester.pump();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(position.extentAfter, greaterThan(0));
+    expect(position.extentAfter, lessThan(72));
+    final image = await tester.runAsync(() => _solidUiImage(180, 900));
+    frame.complete(ImageInfo(image: image!));
+    for (var tick = 0; tick < 6; tick++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(position.extentAfter, closeTo(50, 2));
+    expect(find.byKey(const ValueKey('chatJumpToLatest')), findsNothing);
+    expect(
+      _firstVisibleLabel(
+        tester,
+        List.generate(
+          10,
+          (index) => 'message for scrolling $index\nsecond line',
+        ),
+      ),
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('booking summary opens the matching Booking Details ID', (
+    tester,
+  ) async {
+    String? openedBookingId;
+    final repository = _FakeChatRepository(_room(messages: const []));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          chatRepositoryProvider.overrideWithValue(repository),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
+        ],
+        child: MaterialApp(
+          home: ChatRoomScreen(
+            bookingId: 'booking-1',
+            role: ChatRoomRole.technician,
+            onOpenBooking: (id) => openedBookingId = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ช่างประปา  ·  #AB12CD34'));
+    expect(openedBookingId, 'booking-1');
+  });
+
+  testWidgets('booking summary uses the service icon and status style', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        serviceCategory: 'ช่างแอร์',
+        status: 'awaiting_quote',
+        messages: const [],
+      ),
+    );
+    await _pumpRoom(tester, repository);
+
+    expect(find.byIcon(Icons.ac_unit_rounded), findsOneWidget);
+    final statusText = tester.widget<Text>(find.text('รอเสนอราคา'));
+    expect(statusText.style?.color, const Color(0xFF8255C7));
+  });
+
+  testWidgets('sends a text message and refreshes room data', (tester) async {
+    final repository = _FakeChatRepository(
+      _room(messages: const [], canSend: true, conversationId: null),
+    );
+    await _pumpRoom(tester, repository);
+    await tester.enterText(find.byType(TextField), 'ตรวจสอบข้อความ');
+    await tester.pump();
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pumpAndSettle();
+
+    expect(repository.sentBodies, ['ตรวจสอบข้อความ']);
+    expect(
+      repository.sentClientIds.single,
+      matches(RegExp(r'^[0-9a-f-]{36}$')),
+    );
+    expect(repository.roomLoadCount, greaterThanOrEqualTo(2));
+    expect(find.text('ตรวจสอบข้อความ'), findsOneWidget);
+  });
+
+  testWidgets('disables Send while a submission is pending', (tester) async {
+    final repository = _FakeChatRepository(
+      _room(messages: const [], canSend: true, conversationId: null),
+    )..sendGate = Completer<void>();
+    await _pumpRoom(tester, repository);
+    await tester.enterText(find.byType(TextField), 'ส่งครั้งเดียว');
+    await tester.pump();
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pump();
+    expect(repository.sentClientIds, hasLength(1));
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byTooltip('ส่งข้อความ'),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    repository.sendGate!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.sentClientIds, hasLength(1));
+  });
+
+  testWidgets('retry reuses the same client_message_id after a failure', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(messages: const [], canSend: true, conversationId: null),
+    )..sendFailures = 1;
+    await _pumpRoom(tester, repository);
+    await tester.enterText(find.byType(TextField), 'ลองส่งอีกครั้ง');
+    await tester.pump();
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ส่งไม่สำเร็จ'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('ส่งอีกครั้ง'));
+    await tester.pumpAndSettle();
+    expect(repository.sentClientIds, hasLength(2));
+    expect(repository.sentClientIds[0], repository.sentClientIds[1]);
+    expect(find.text('ลองส่งอีกครั้ง'), findsOneWidget);
+  });
+
+  testWidgets('Realtime duplicate reconciles with the RPC message once', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(messages: const [], canSend: true, conversationId: null),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    await tester.enterText(find.byType(TextField), 'one client message');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.pumpAndSettle();
+
+    final clientMessageId = repository.sentClientIds.single;
+    const messageId = 'server-1';
+    expect(find.text('one client message'), findsOneWidget);
+    realtime.room!.emit(
+      ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-created',
+        messageId: messageId,
+        clientMessageId: clientMessageId,
+      ),
+    );
+    realtime.room!.emit(
+      ChatRealtimeChange(
+        table: ChatRealtimeTable.messages,
+        operation: ChatRealtimeOperation.insert,
+        conversationId: 'conversation-created',
+        messageId: messageId,
+        clientMessageId: clientMessageId,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('one client message'), findsOneWidget);
+    expect(
+      repository.room.messages.where((message) => message.id == messageId),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('read-only status hides composer and explains the reason', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        status: 'completed',
+        canSend: false,
+        messages: [_message('m-old', body: 'ปิดงานแล้ว', mine: false)],
+      ),
+    );
+    await _pumpRoom(tester, repository);
+
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+    expect(
+      find.text('งานเสร็จสิ้นแล้ว ห้องแชตนี้อ่านได้อย่างเดียว'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('cancelled and rejected rooms use the correct read-only notice', (
+    tester,
+  ) async {
+    for (final status in ['cancelled', 'rejected']) {
+      final repository = _FakeChatRepository(
+        _room(status: status, canSend: false, messages: const []),
+      );
+      await _pumpRoom(tester, repository);
+      expect(
+        find.text(
+          status == 'cancelled' ? 'การจองถูกยกเลิกแล้ว' : 'คำขอถูกปฏิเสธแล้ว',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('loads older messages while preserving visible latest message', (
+    tester,
+  ) async {
+    final initial = List.generate(
+      30,
+      (index) => _message(
+        'new-$index',
+        body: 'ข้อความใหม่ $index',
+        mine: false,
+        at: DateTime(2026, 12, 23, 10, index),
+      ),
+    );
+    final repository = _FakeChatRepository(_room(messages: initial))
+      ..olderMessages = [
+        _message(
+          'old-1',
+          body: 'ข้อความเก่า',
+          mine: false,
+          at: DateTime(2026, 12, 22, 9),
+        ),
+      ];
+    await _pumpRoom(tester, repository);
+    expect(find.text('ข้อความใหม่ 29'), findsOneWidget);
+
+    for (var swipe = 0; swipe < 5; swipe++) {
+      await tester.drag(find.byType(ListView), const Offset(0, 520));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(repository.roomPageCursors, isNotEmpty);
+    expect(find.text('ข้อความเก่า'), findsOneWidget);
+    expect(find.text('ข้อความใหม่ 0'), findsOneWidget);
+  });
+
+  testWidgets('Inbox opens a shared Room for each role and Back returns', (
+    tester,
+  ) async {
+    for (final role in ChatInboxRole.values) {
+      final repository = _FakeChatRepository(
+        _room(messages: const [], canSend: true, conversationId: null),
+      )..inbox = [_conversation()];
+      final router = GoRouter(
+        initialLocation: '/inbox',
+        routes: [
+          GoRoute(
+            path: '/inbox',
+            builder: (context, state) => ChatInboxScreen(
+              role: role,
+              onOpenChat: (bookingId) => context.push('/room/$bookingId'),
+            ),
+          ),
+          GoRoute(
+            path: '/room/:bookingId',
+            builder: (context, state) => ChatRoomScreen(
+              bookingId: state.pathParameters['bookingId']!,
+              role: role == ChatInboxRole.customer
+                  ? ChatRoomRole.customer
+                  : ChatRoomRole.technician,
+              onOpenBooking: (_) {},
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            chatRepositoryProvider.overrideWithValue(repository),
+            chatRealtimeServiceProvider.overrideWithValue(
+              FakeChatRealtimeService(),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rin').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatRoomScreen), findsOneWidget);
+      expect(find.text('เริ่มต้นการสนทนา'), findsOneWidget);
+      await tester.tap(find.byTooltip('ย้อนกลับ'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatInboxScreen), findsOneWidget);
+    }
+  });
+
+  for (final width in [320.0, 390.0, 800.0]) {
+    testWidgets('Room layout fits ${width.toInt()} px width', (tester) async {
+      tester.view.physicalSize = Size(width, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _FakeChatRepository(
+        _room(messages: [_message('emoji', body: 'ข้อความ 😊 หลายบรรทัด')]),
+      );
+      await _pumpRoom(tester, repository);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Room load error exposes a Retry action', (tester) async {
+    final repository = _FakeChatRepository(_room(messages: const []))
+      ..loadFailures = 1;
+    await _pumpRoom(tester, repository);
+    expect(find.text('เปิดห้องสนทนาไม่สำเร็จ'), findsOneWidget);
+    await tester.tap(find.text('ลองอีกครั้ง'));
+    await tester.pumpAndSettle();
+    expect(find.text('เริ่มต้นการสนทนา'), findsOneWidget);
+  });
+
+  testWidgets('Access Denied is shown without exposing backend details', (
+    tester,
+  ) async {
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: const [])),
+      roomError: const PostgrestException(
+        message: 'Chat unavailable',
+        code: '42501',
+      ),
+    );
+    expect(find.text('ไม่สามารถเข้าถึงบทสนทนานี้ได้'), findsOneWidget);
+    expect(find.text('Chat unavailable'), findsNothing);
+  });
+}
+
+Future<void> _pumpRoom(
+  WidgetTester tester,
+  _FakeChatRepository repository, {
+  ChatRoomRole role = ChatRoomRole.customer,
+  Object? roomError,
+  FakeChatRealtimeService? realtime,
+  ChatImageRepository? imageRepository,
+  ChatImagePicker? picker,
+  bool settle = true,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        chatRepositoryProvider.overrideWithValue(repository),
+        chatRealtimeServiceProvider.overrideWithValue(
+          realtime ?? FakeChatRealtimeService(),
+        ),
+        if (imageRepository != null)
+          chatImageRepositoryProvider.overrideWithValue(imageRepository),
+        if (picker != null) chatImagePickerProvider.overrideWithValue(picker),
+        if (roomError != null)
+          chatRoomProvider('booking-1')
+              .overrideWith((ref) async => throw roomError),
+      ],
+      child: MaterialApp(
+        home: ChatRoomScreen(
+          bookingId: 'booking-1',
+          role: role,
+          onOpenBooking: (_) {},
+        ),
+      ),
+    ),
+  );
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
+
+ChatRoom _room({
+  String status = 'awaiting_quote',
+  String serviceCategory = 'ช่างประปา',
+  bool canSend = true,
+  String? conversationId = 'conversation-1',
+  required List<ChatMessage> messages,
+  ChatReadState? otherReadState,
+}) => ChatRoom(
+  bookingId: 'booking-1',
+  bookingShortCode: 'AB12CD34',
+  bookingStatus: status,
+  serviceCategory: serviceCategory,
+  counterpartDisplayName: 'Rin',
+  counterpartAvatarPath: null,
+  counterpartInitial: 'R',
+  canSend: canSend,
+  conversationId: conversationId,
+  messages: messages,
+  otherReadState:
+      otherReadState ??
+      const ChatReadState(lastReadAt: null, lastReadMessageId: null),
+  pageSize: 30,
+);
+
+ChatMessage _message(
+  String id, {
+  required String body,
+  bool mine = false,
+  DateTime? at,
+}) => ChatMessage(
+  id: id,
+  conversationId: 'conversation-1',
+  isMine: mine,
+  type: ChatMessageType.text,
+  deliveryStatus: ChatDeliveryStatus.sent,
+  sentAt: at ?? DateTime(2026, 12, 24, 10),
+  body: body,
+);
+
+ChatConversation _conversation() => ChatConversation(
+  bookingId: 'booking-1',
+  conversationId: 'conversation-1',
+  bookingShortCode: 'AB12CD34',
+  bookingStatus: 'awaiting_quote',
+  serviceCategory: 'ช่างประปา',
+  counterpartDisplayName: 'Rin',
+  counterpartAvatarPath: null,
+  counterpartInitial: 'R',
+  canSend: true,
+  lastMessageId: 'last-1',
+  lastMessageType: ChatMessageType.text,
+  lastMessagePreview: 'สวัสดี',
+  lastMessageAt: DateTime(2026, 12, 24, 10),
+  unreadCount: 0,
+  otherReadState: const ChatReadState(
+    lastReadAt: null,
+    lastReadMessageId: null,
+  ),
+);
+
+class _FakeChatRepository implements ChatRepository {
+  _FakeChatRepository(this.room);
+  ChatRoom room;
+  List<ChatConversation> inbox = const [];
+  List<ChatMessage> olderMessages = const [];
+  int loadFailures = 0;
+  int sendFailures = 0;
+  int imageReserveCalls = 0;
+  int imageConfirmCalls = 0;
+  int imageReservationFailures = 0;
+  int imageConfirmationFailures = 0;
+  final imageClientIds = <String>[];
+  Completer<void>? sendGate;
+  int roomLoadCount = 0;
+  bool createdConversation = false;
+  final sentBodies = <String>[];
+  final sentClientIds = <String>[];
+  final markedMessageIds = <String>[];
+  final roomPageCursors = <ChatPageCursor?>[];
+
+  @override
+  Future<List<ChatConversation>> loadInbox({
+    ChatPageCursor? before,
+    int limit = 20,
+  }) async => inbox;
+
+  @override
+  Future<ChatRoom> loadRoom({
+    required String bookingId,
+    ChatPageCursor? before,
+    int limit = 30,
+  }) async {
+    roomLoadCount++;
+    if (loadFailures > 0) {
+      loadFailures--;
+      throw StateError('test load error');
+    }
+    roomPageCursors.add(before);
+    if (before != null) {
+      return _room(messages: olderMessages, canSend: room.canSend);
+    }
+    return room;
+  }
+
+  @override
+  Future<ChatMessage> sendText({
+    required String bookingId,
+    required String clientMessageId,
+    required String body,
+  }) async {
+    sentBodies.add(body);
+    sentClientIds.add(clientMessageId);
+    await sendGate?.future;
+    if (sendFailures > 0) {
+      sendFailures--;
+      throw StateError('test send error');
+    }
+    createdConversation = true;
+    final sent = _message(
+      'server-${sentBodies.length}',
+      body: body,
+      mine: true,
+      at: DateTime.now(),
+    );
+    room = _room(
+      status: room.bookingStatus,
+      canSend: room.canSend,
+      conversationId: room.conversationId ?? 'conversation-created',
+      messages: [...room.messages, sent],
+    );
+    return sent;
+  }
+
+  @override
+  Future<ChatReadState> markRead({
+    required String conversationId,
+    required String lastSeenMessageId,
+  }) async {
+    markedMessageIds.add(lastSeenMessageId);
+    return ChatReadState(
+      lastReadAt: DateTime.now(),
+      lastReadMessageId: lastSeenMessageId,
+    );
+  }
+
+  @override
+  Future<ChatImageReservation> reserveImage({
+    required String bookingId,
+    required String clientMessageId,
+    required String contentType,
+    required int fileSizeBytes,
+  }) async {
+    imageReserveCalls++;
+    imageClientIds.add(clientMessageId);
+    if (imageReservationFailures > 0) {
+      imageReservationFailures--;
+      throw StateError('test image reservation error');
+    }
+    return const ChatImageReservation(
+      messageId: 'image-message-1',
+      conversationId: 'conversation-1',
+      objectPath: 'conversation-1/image-message-1.png',
+      uploadStatus: ChatUploadStatus.pending,
+      deliveryStatus: ChatDeliveryStatus.pending,
+    );
+  }
+
+  @override
+  Future<ChatMessageConfirmation> confirmImage({
+    required String messageId,
+  }) async {
+    imageConfirmCalls++;
+    if (!room.canSend) {
+      throw StateError('booking no longer permits sending');
+    }
+    if (imageConfirmationFailures > 0) {
+      imageConfirmationFailures--;
+      throw StateError('test image confirmation error');
+    }
+    final image = ChatMessage(
+      id: messageId,
+      conversationId: 'conversation-1',
+      isMine: true,
+      type: ChatMessageType.image,
+      deliveryStatus: ChatDeliveryStatus.sent,
+      sentAt: DateTime.now(),
+      attachment: const ChatAttachment(
+        objectPath: 'conversation-1/image-message-1.png',
+        contentType: 'image/png',
+        fileSizeBytes: 68,
+      ),
+    );
+    room = _room(
+      status: room.bookingStatus,
+      canSend: room.canSend,
+      conversationId: 'conversation-1',
+      messages: [...room.messages.where((item) => item.id != messageId), image],
+    );
+    return ChatMessageConfirmation(
+      messageId: messageId,
+      conversationId: 'conversation-1',
+      deliveryStatus: ChatDeliveryStatus.sent,
+    );
+  }
+}
+
+class _FakeChatImagePicker implements ChatImagePicker {
+  _FakeChatImagePicker(this.file);
+  final XFile file;
+  ChatImageSource? selectedSource;
+
+  @override
+  Future<XFile?> pick(ChatImageSource source) async {
+    selectedSource = source;
+    return file;
+  }
+}
+
+class _FakeChatImageRepository extends ChatImageRepository {
+  _FakeChatImageRepository() : super(_FakeChatImageStorage());
+  int uploadCalls = 0;
+  int uploadFailures = 0;
+  VoidCallback? onUpload;
+  final uploadedPaths = <String>[];
+
+  @override
+  Future<PreparedChatImage> prepare(XFile file) async => PreparedChatImage(
+    file: file,
+    bytes: await file.readAsBytes(),
+    contentType: 'image/png',
+  );
+
+  @override
+  Future<void> upload(PreparedChatImage image, String objectPath) async {
+    uploadCalls++;
+    uploadedPaths.add(objectPath);
+    onUpload?.call();
+    if (uploadFailures > 0) {
+      uploadFailures--;
+      throw StateError('test image upload error');
+    }
+  }
+
+  @override
+  Future<String> signedUrl(String objectPath) async =>
+      'https://test.invalid/$objectPath';
+}
+
+class _FakeChatImageStorage implements ChatImageStorage {
+  @override
+  Future<void> upload(
+    String objectPath,
+    Uint8List bytes,
+    String contentType,
+  ) async {}
+
+  @override
+  Future<String> createSignedUrl(
+    String objectPath,
+    int expiresInSeconds,
+  ) async => 'https://test.invalid/$objectPath';
+}
+
+final _pngBytes = Uint8List.fromList([
+  0x89,
+  0x50,
+  0x4e,
+  0x47,
+  0x0d,
+  0x0a,
+  0x1a,
+  0x0a,
+  0x00,
+  0x00,
+  0x00,
+  0x0d,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x04,
+  0x00,
+  0x00,
+  0x00,
+  0xb5,
+  0x1c,
+  0x0c,
+  0x02,
+  0x00,
+  0x00,
+  0x00,
+  0x0b,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0xda,
+  0x63,
+  0xfc,
+  0xff,
+  0x1f,
+  0x00,
+  0x03,
+  0x03,
+  0x02,
+  0x00,
+  0xef,
+  0xa7,
+  0x98,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4e,
+  0x44,
+  0xae,
+  0x42,
+  0x60,
+  0x82,
+]);
+
+Future<void> _cacheNetworkImage(String url, Uint8List bytes) async {
+  final codec = await ui.instantiateImageCodec(bytes);
+  final frame = await codec.getNextFrame();
+  final provider = NetworkImage(url);
+  PaintingBinding.instance.imageCache.putIfAbsent(
+    provider,
+    () => OneFrameImageStreamCompleter(
+      Future<ImageInfo>.value(ImageInfo(image: frame.image)),
+    ),
+  );
+}
+
+void _cachePendingNetworkImage(String url, Completer<ImageInfo> frame) {
+  final provider = NetworkImage(url);
+  PaintingBinding.instance.imageCache.putIfAbsent(
+    provider,
+    () => OneFrameImageStreamCompleter(frame.future),
+  );
+}
+
+Future<ui.Image> _solidUiImage(int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  canvas.drawRect(
+    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    ui.Paint()..color = const ui.Color(0xFF3178D2),
+  );
+  return recorder.endRecording().toImage(width, height);
+}
+
+bool _isLatestVisible(WidgetTester tester, String label) {
+  final message = find.text(label);
+  return message.evaluate().isNotEmpty &&
+      tester.getRect(find.byType(ListView)).overlaps(tester.getRect(message));
+}
+
+String? _firstVisibleLabel(WidgetTester tester, Iterable<String> labels) {
+  for (final label in labels) {
+    final message = find.text(label);
+    if (message.evaluate().isNotEmpty && _isLatestVisible(tester, label)) {
+      return label;
+    }
+  }
+  return null;
+}
+
+XFile _pngFile([Uint8List? bytes]) =>
+    XFile.fromData(bytes ?? _pngBytes, name: 'chat.png');
+
+Future<Uint8List> _solidPng(int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  canvas.drawRect(
+    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    ui.Paint()..color = const ui.Color(0xFF3178D2),
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+}

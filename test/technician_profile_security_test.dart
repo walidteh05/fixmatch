@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/app/router/app_router.dart'
     show technicianRouteForRole;
+import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/technician/data/technician_profile_repository.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_profile_screen.dart';
 import 'package:fixmatch/features/technician/presentation/widgets/technician_avatar.dart';
@@ -294,9 +296,74 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('profile Messages tab opens inbox and Profile returns', (
+    tester,
+  ) async {
+    final user = User.fromJson({
+      'id': 'user-a',
+      'app_metadata': <String, dynamic>{},
+      'user_metadata': <String, dynamic>{},
+      'aud': 'authenticated',
+      'email': 'tech@example.com',
+      'created_at': '2026-01-01T00:00:00.000Z',
+    })!;
+    final router = GoRouter(
+      initialLocation: '/profile',
+      routes: [
+        GoRoute(
+          path: '/profile',
+          name: AppRoute.technicianProfile,
+          builder: (context, state) => const TechnicianProfileScreen(),
+        ),
+        GoRoute(
+          path: '/messages',
+          name: AppRoute.technicianMessages,
+          builder: (context, state) =>
+              const Scaffold(body: Text('Messages Inbox')),
+        ),
+        GoRoute(
+          path: '/home',
+          name: AppRoute.technicianHome,
+          builder: (context, state) =>
+              const Scaffold(body: Text('Home Screen')),
+        ),
+        GoRoute(
+          path: '/jobs',
+          name: AppRoute.technicianJobs,
+          builder: (context, state) =>
+              const Scaffold(body: Text('Jobs Screen')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          technicianProfileRepositoryProvider.overrideWithValue(
+            _FakeTechnicianProfileRepository(),
+          ),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Messages').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Messages Inbox'), findsOneWidget);
+    router.goNamed(AppRoute.technicianProfile);
+    await tester.pumpAndSettle();
+    expect(find.byType(TechnicianProfileScreen), findsOneWidget);
+  });
+
   testWidgets(
     'partial save failure invalidates profile and retains form edits',
     (tester) async {
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final user = User.fromJson({
         'id': 'user-a',
         'app_metadata': <String, dynamic>{},
@@ -321,7 +388,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).first, 'Unsaved name');
-      await tester.drag(find.byType(ListView), const Offset(0, -650));
+      await tester.ensureVisible(find.text('Save profile'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save profile'));
       await tester.pumpAndSettle();

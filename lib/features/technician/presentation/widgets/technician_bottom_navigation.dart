@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 
-enum TechnicianBottomNavTab { home, jobs, profile }
+enum TechnicianBottomNavTab { home, jobs, messages, profile }
 
 class TechnicianBottomNavigation extends StatelessWidget {
   const TechnicianBottomNavigation({
@@ -10,6 +10,7 @@ class TechnicianBottomNavigation extends StatelessWidget {
     required this.onHome,
     required this.onJobs,
     required this.onProfile,
+    this.onMessages,
     super.key,
   });
 
@@ -17,6 +18,7 @@ class TechnicianBottomNavigation extends StatelessWidget {
   final VoidCallback onHome;
   final VoidCallback onJobs;
   final VoidCallback onProfile;
+  final VoidCallback? onMessages;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -42,9 +44,11 @@ class TechnicianBottomNavigation extends StatelessWidget {
               selected: selected == TechnicianBottomNavTab.jobs,
               onTap: onJobs,
             ),
-            const _BottomNavigationItem(
+            _BottomNavigationItem(
               label: 'Messages',
               icon: Icons.chat_bubble_outline_rounded,
+              selected: selected == TechnicianBottomNavTab.messages,
+              onTap: onMessages,
             ),
             const _BottomNavigationItem(
               label: 'Earnings',

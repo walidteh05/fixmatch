@@ -68,6 +68,7 @@ class TechnicianHomeScreen extends ConsumerWidget {
               selected: TechnicianBottomNavTab.home,
               onHome: () => context.goNamed(AppRoute.technicianHome),
               onJobs: () => context.pushNamed(AppRoute.technicianJobs),
+              onMessages: () => context.pushNamed(AppRoute.technicianMessages),
               onProfile: () => context.pushNamed(AppRoute.technicianProfile),
             ),
           ],

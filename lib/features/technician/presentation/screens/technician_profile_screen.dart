@@ -12,6 +12,7 @@ import '../../../auth/application/auth_providers.dart';
 import '../../data/technician_profile_repository.dart';
 import '../../technician_providers.dart';
 import '../widgets/technician_avatar.dart';
+import '../widgets/technician_bottom_navigation.dart';
 
 Future<Uint8List> readTechnicianAvatarFile({
   required Future<int?> Function() length,
@@ -450,6 +451,13 @@ class _TechnicianProfileScreenState
             ),
           ),
         ),
+      ),
+      bottomNavigationBar: TechnicianBottomNavigation(
+        selected: TechnicianBottomNavTab.profile,
+        onHome: () => context.goNamed(AppRoute.technicianHome),
+        onJobs: () => context.goNamed(AppRoute.technicianJobs),
+        onMessages: () => context.pushNamed(AppRoute.technicianMessages),
+        onProfile: () => context.goNamed(AppRoute.technicianProfile),
       ),
     );
   }

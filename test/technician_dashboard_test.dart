@@ -123,6 +123,12 @@ void main() {
             builder: (context, state) =>
                 const Scaffold(body: Text('หน้าโปรไฟล์')),
           ),
+          GoRoute(
+            path: '/technician-messages',
+            name: AppRoute.technicianMessages,
+            builder: (context, state) =>
+                const Scaffold(body: Text('Messages Inbox')),
+          ),
         ],
       );
       addTearDown(router.dispose);
@@ -143,9 +149,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Jobs'), findsOneWidget);
+      await tester.tap(find.text('Messages').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Messages Inbox'), findsOneWidget);
+      router.goNamed(AppRoute.technicianHome);
+      await tester.pumpAndSettle();
+      expect(find.byType(TechnicianHomeScreen), findsOneWidget);
+
       await tester.tap(find.text('Jobs'));
       await tester.pumpAndSettle();
       expect(find.text('งานของฉัน'), findsOneWidget);
+      await tester.tap(find.text('Messages').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Messages Inbox'), findsOneWidget);
+      router.goNamed(AppRoute.technicianJobs);
+      await tester.pumpAndSettle();
+      expect(find.byType(TechnicianJobsScreen), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('technicianJobsTab-1')));
       await tester.pumpAndSettle();
       expect(find.text('Air conditioning'), findsOneWidget);
