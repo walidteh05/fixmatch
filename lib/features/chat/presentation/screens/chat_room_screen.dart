@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,6 +61,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   final _messageKeys = <String, GlobalKey>{};
   final _observedMessageIdsByClientId = <String, String>{};
   ChatRealtimeSubscription? _realtimeSubscription;
+  ChatRealtimeSubscription? _bookingStatusSubscription;
   Timer? _realtimeRetryTimer;
   int _realtimeRetryAttempt = 0;
   String? _subscribedConversationId;
@@ -79,6 +80,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   int _manualScrollGeneration = 0;
   bool _realtimeRefreshInFlight = false;
   bool _realtimeRefreshQueued = false;
+  bool _bookingBroadcastRefreshQueued = false;
+  int _bookingStatusRevision = 0;
   bool _followRealtimeMessageToLatest = false;
   bool _hasOlder = false;
   Object? _olderError;
@@ -90,6 +93,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
+    _ensureBookingStatusSubscription();
   }
 
   @override
@@ -99,11 +103,41 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     _realtimeRetryTimer?.cancel();
     final subscription = _realtimeSubscription;
     if (subscription != null) unawaited(subscription.close());
+    final bookingStatusSubscription = _bookingStatusSubscription;
+    if (bookingStatusSubscription != null) {
+      unawaited(bookingStatusSubscription.close());
+    }
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
     _composerController.dispose();
     super.dispose();
+  }
+
+  void _ensureBookingStatusSubscription() {
+    if (_bookingStatusSubscription != null || !mounted) return;
+    _bookingStatusSubscription = ref
+        .read(chatRealtimeServiceProvider)
+        .subscribeBookingStatus(
+          onChange: (change) {
+            if (!mounted) return;
+            if (change.bookingId?.toLowerCase() !=
+                widget.bookingId.toLowerCase()) {
+              if (kDebugMode) {
+                debugPrint('[BookingBroadcast] room event unmatched');
+              }
+              return;
+            }
+            if (kDebugMode) {
+              debugPrint('[BookingBroadcast] room matched');
+            }
+            _bookingStatusRevision++;
+            unawaited(_refreshRoom(silent: true, bookingStatusBroadcast: true));
+          },
+          onConnection: (connected) {
+            if (mounted && connected) unawaited(_refreshRoom(silent: true));
+          },
+        );
   }
 
   void _onScroll() {
@@ -391,14 +425,26 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     }
   }
 
-  Future<void> _refreshRoom({bool silent = false}) async {
+  Future<void> _refreshRoom({
+    bool silent = false,
+    bool bookingStatusBroadcast = false,
+  }) async {
     if (_realtimeRefreshInFlight) {
       _realtimeRefreshQueued = true;
+      _bookingBroadcastRefreshQueued =
+          _bookingBroadcastRefreshQueued || bookingStatusBroadcast;
+      if (bookingStatusBroadcast && kDebugMode) {
+        debugPrint('[BookingBroadcast] room refresh queued');
+      }
       return;
     }
     _realtimeRefreshInFlight = true;
     do {
       _realtimeRefreshQueued = false;
+      final logBookingStatusRefresh =
+          bookingStatusBroadcast || _bookingBroadcastRefreshQueued;
+      _bookingBroadcastRefreshQueued = false;
+      final bookingStatusRevision = _bookingStatusRevision;
       final atLatest =
           _followRealtimeMessageToLatest ||
           (_isFollowingLatest &&
@@ -406,16 +452,33 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                   _scrollController.position.extentAfter < 72));
       _followRealtimeMessageToLatest = false;
       try {
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint('[BookingBroadcast] room refresh started');
+        }
         final room = await ref
             .read(chatRepositoryProvider)
             .loadRoom(bookingId: widget.bookingId);
         if (!mounted) return;
+        if (bookingStatusRevision != _bookingStatusRevision) {
+          // A newer status signal arrived during this RPC. Discard its result
+          // and fetch again so a stale can_send value cannot win the race.
+          _realtimeRefreshQueued = true;
+          if (logBookingStatusRefresh && kDebugMode) {
+            debugPrint('[BookingBroadcast] stale room response discarded');
+          }
+          continue;
+        }
         setState(() {
           _roomOverride = room;
           _hasOlder = room.mayHaveOlderMessages;
         });
         _removeConfirmedLocals(room.messages);
         _ensureRealtimeSubscription(room);
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint(
+            '[BookingBroadcast] room refresh completed status=${room.bookingStatus}',
+          );
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           if (atLatest && _isFollowingLatest) {
@@ -426,7 +489,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
             _markLatestVisibleIncoming(room);
           }
         });
-      } catch (_) {
+      } catch (error) {
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint(
+            '[BookingBroadcast] room refresh failed type=${error.runtimeType}',
+          );
+        }
         if (!silent && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -569,7 +637,15 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   }
 
   Future<void> _retry(_LocalMessage local) async {
-    if (local.isSending) return;
+    final room =
+        _roomOverride ??
+        ref.read(chatRoomProvider(widget.bookingId)).asData?.value;
+    if (local.isSending ||
+        local.permissionDenied ||
+        room == null ||
+        !room.canSend) {
+      return;
+    }
     setState(() {
       local
         ..isSending = true
@@ -743,14 +819,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       ref.invalidate(chatInboxProvider);
       ref.invalidate(chatInboxPageProvider);
       await _refreshRoom(silent: true);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         local
           ..isSending = false
-          ..failed = true;
+          ..failed = true
+          ..permissionDenied = _isChatPermissionDenied(error);
       });
-      unawaited(_refreshRoom(silent: true));
+      if (local.permissionDenied) {
+        await _refreshRoom(silent: true);
+      } else {
+        unawaited(_refreshRoom(silent: true));
+      }
     }
   }
 
@@ -774,15 +855,20 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       ref.invalidate(chatInboxPageProvider);
       await _refreshRoom();
       _scrollToBottom();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         local
           ..isSending = false
-          ..failed = true;
+          ..failed = true
+          ..permissionDenied = _isChatPermissionDenied(error);
       });
+      if (local.permissionDenied) await _refreshRoom(silent: true);
     }
   }
+
+  bool _isChatPermissionDenied(Object error) =>
+      error is PostgrestException && error.code == '42501';
 
   void _scrollToBottom() {
     _isFollowingLatest = true;
@@ -968,7 +1054,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                               final local = _localForMessage(message);
                               if (local != null) _retry(local);
                             },
-                            canRetry: room.canSend,
+                            canRetry:
+                                room.canSend &&
+                                _localForMessage(message)?.permissionDenied !=
+                                    true,
                           ),
                         );
                       },
@@ -1121,6 +1210,7 @@ class _LocalMessage {
   bool objectUploaded = false;
   bool isSending;
   bool failed = false;
+  bool permissionDenied = false;
 }
 
 class _RoomEntry {

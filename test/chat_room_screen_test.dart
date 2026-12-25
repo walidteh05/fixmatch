@@ -112,6 +112,127 @@ void main() {
     expect(repository.markedMessageIds, contains('incoming-live'));
   });
 
+  testWidgets('booking status broadcast refreshes only the open booking', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        status: 'awaiting_quote',
+        messages: [_message('kept', body: 'kept')],
+      ),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final initialLoads = repository.roomLoadCount;
+
+    repository.room = _room(
+      status: 'cancelled',
+      canSend: false,
+      messages: [_message('kept', body: 'kept')],
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: 'another-booking',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.roomLoadCount, initialLoads);
+    expect(find.byKey(const ValueKey('chatRoomPhone')), findsOneWidget);
+
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: 'booking-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.roomLoadCount, greaterThan(initialLoads));
+    expect(find.text('kept'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chatRoomPhone')), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+  });
+
+  testWidgets('pending booking status update enables the phone action', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        status: 'pending',
+        messages: [_message('one', body: 'one')],
+      ),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    expect(find.byKey(const ValueKey('chatRoomPhone')), findsNothing);
+
+    repository.room = _room(
+      status: 'awaiting_quote',
+      messages: [_message('one', body: 'one')],
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: 'booking-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chatRoomPhone')), findsOneWidget);
+    expect(find.text('one'), findsOneWidget);
+  });
+
+  testWidgets('booking status reconnect refreshes the current room', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(
+      _room(
+        status: 'awaiting_quote',
+        messages: [_message('same', body: 'same')],
+      ),
+    );
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final priorLoads = repository.roomLoadCount;
+    repository.room = _room(
+      status: 'completed',
+      canSend: false,
+      messages: [_message('same', body: 'same')],
+    );
+
+    realtime.bookingStatus!.reconnect();
+    await tester.pumpAndSettle();
+
+    expect(repository.roomLoadCount, greaterThan(priorLoads));
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
+    expect(find.text('same'), findsOneWidget);
+  });
+
+  testWidgets('duplicate booking status events are coalesced', (tester) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(tester, repository, realtime: realtime);
+    final priorLoads = repository.roomLoadCount;
+    const statusEvent = ChatRealtimeChange(
+      table: ChatRealtimeTable.bookingStatus,
+      operation: ChatRealtimeOperation.statusChanged,
+      bookingId: 'booking-1',
+    );
+
+    realtime.bookingStatus!
+      ..emit(statusEvent)
+      ..emit(statusEvent)
+      ..emit(statusEvent);
+    await tester.pumpAndSettle();
+
+    expect(repository.roomLoadCount - priorLoads, lessThanOrEqualTo(2));
+  });
+
   testWidgets('image picker preview can be cancelled without reserving', (
     tester,
   ) async {
@@ -486,6 +607,27 @@ void main() {
     expect(find.byIcon(Icons.lock_outline_rounded), findsOneWidget);
   });
 
+  testWidgets('permission denial refreshes status and disables message retry', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []))
+      ..permissionDeniedSendFailures = 1;
+    await _pumpRoom(tester, repository, role: ChatRoomRole.technician);
+
+    await tester.enterText(find.byType(TextField), 'send before cancellation');
+    await tester.pump();
+    await tester.tap(find.byTooltip('ส่งข้อความ'));
+    await tester.pumpAndSettle();
+
+    expect(repository.sentBodies, ['send before cancellation']);
+    expect(repository.room.bookingStatus, 'cancelled');
+    expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
+    expect(find.text('การจองถูกยกเลิกแล้ว'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('ส่งอีกครั้ง'), findsNothing);
+    expect(repository.sentBodies, ['send before cancellation']);
+  });
+
   testWidgets(
     'empty room subscribes until first message creates conversation',
     (tester) async {
@@ -633,9 +775,11 @@ void main() {
     final realtime = FakeChatRealtimeService();
     await _pumpRoom(tester, repository, realtime: realtime);
     final subscription = realtime.room!;
+    final bookingStatusSubscription = realtime.bookingStatus!;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(subscription.closed, isTrue);
+    expect(bookingStatusSubscription.closed, isTrue);
   });
 
   testWidgets('resubscribing syncs messages missed during disconnect', (
@@ -1535,6 +1679,7 @@ class _FakeChatRepository implements ChatRepository {
   List<ChatMessage> olderMessages = const [];
   int loadFailures = 0;
   int sendFailures = 0;
+  int permissionDeniedSendFailures = 0;
   int imageReserveCalls = 0;
   int imageConfirmCalls = 0;
   int imageReservationFailures = 0;
@@ -1581,6 +1726,19 @@ class _FakeChatRepository implements ChatRepository {
     sentBodies.add(body);
     sentClientIds.add(clientMessageId);
     await sendGate?.future;
+    if (permissionDeniedSendFailures > 0) {
+      permissionDeniedSendFailures--;
+      room = _room(
+        status: 'cancelled',
+        canSend: false,
+        conversationId: room.conversationId,
+        messages: room.messages,
+      );
+      throw const PostgrestException(
+        message: 'chat unavailable',
+        code: '42501',
+      );
+    }
     if (sendFailures > 0) {
       sendFailures--;
       throw StateError('test send error');

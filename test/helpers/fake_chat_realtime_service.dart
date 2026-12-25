@@ -5,6 +5,7 @@ import 'package:fixmatch/features/chat/data/chat_realtime_service.dart';
 class FakeChatRealtimeService implements ChatRealtimeService {
   FakeChatRealtimeSubscription? room;
   FakeChatRealtimeSubscription? inbox;
+  FakeChatRealtimeSubscription? bookingStatus;
 
   @override
   ChatRealtimeSubscription subscribeRoom({
@@ -34,6 +35,26 @@ class FakeChatRealtimeService implements ChatRealtimeService {
     );
     inbox = subscription;
     return subscription;
+  }
+
+  @override
+  ChatRealtimeSubscription subscribeBookingStatus({
+    required ChatRealtimeChangeCallback onChange,
+    required ChatRealtimeConnectionCallback onConnection,
+  }) {
+    final subscription = FakeChatRealtimeSubscription(
+      onChange: onChange,
+      onConnection: onConnection,
+    );
+    bookingStatus = subscription;
+    return subscription;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await room?.close();
+    await inbox?.close();
+    await bookingStatus?.close();
   }
 }
 

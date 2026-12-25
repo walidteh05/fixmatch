@@ -62,15 +62,50 @@ void main() {
     expect(find.text('1'), findsOneWidget);
   });
 
+  testWidgets('booking status broadcast moves inbox item between filters', (
+    tester,
+  ) async {
+    final item = _conversation(
+      status: 'awaiting_quote',
+      name: 'Status customer',
+    );
+    final repository = _FakeChatRepository([item]);
+    final realtime = FakeChatRealtimeService();
+    await _pumpInbox(tester, repository, realtime: realtime);
+    await tester.tap(find.byKey(const ValueKey('chatInboxFilterActive')));
+    await tester.pumpAndSettle();
+    expect(find.text('Status customer'), findsOneWidget);
+
+    repository.firstPage
+      ..clear()
+      ..add(_conversation(status: 'cancelled', name: 'Status customer'));
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: 'aa100000-0000-4000-8000-000000000001',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Status customer'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('chatInboxFilterEnded')));
+    await tester.pumpAndSettle();
+    expect(find.text('Status customer'), findsOneWidget);
+    expect(repository.initialRequests, greaterThanOrEqualTo(2));
+  });
+
   testWidgets('Inbox realtime channel is cleaned up on dispose', (
     tester,
   ) async {
     final realtime = FakeChatRealtimeService();
     await _pumpInbox(tester, _FakeChatRepository([]), realtime: realtime);
     final subscription = realtime.inbox!;
+    final bookingStatusSubscription = realtime.bookingStatus!;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(subscription.closed, isTrue);
+    expect(bookingStatusSubscription.closed, isTrue);
   });
 
   testWidgets(

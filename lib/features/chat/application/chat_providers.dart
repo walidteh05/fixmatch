@@ -10,9 +10,11 @@ final chatRepositoryProvider = Provider<ChatRepository>(
   (_) => SupabaseChatRepository(Supabase.instance.client),
 );
 
-final chatRealtimeServiceProvider = Provider<ChatRealtimeService>(
-  (_) => SupabaseChatRealtimeService(Supabase.instance.client),
-);
+final chatRealtimeServiceProvider = Provider<ChatRealtimeService>((ref) {
+  final service = SupabaseChatRealtimeService(Supabase.instance.client);
+  ref.onDispose(() => service.dispose());
+  return service;
+});
 
 final chatImagePickerProvider = Provider<ChatImagePicker>(
   (_) => DeviceChatImagePicker(),

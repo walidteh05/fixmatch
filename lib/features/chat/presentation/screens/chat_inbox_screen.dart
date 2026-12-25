@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -50,6 +51,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen>
   final List<ChatConversation> _additionalItems = [];
   List<ChatConversation>? _realtimeFirstPage;
   ChatRealtimeSubscription? _realtimeSubscription;
+  ChatRealtimeSubscription? _bookingStatusSubscription;
   Timer? _realtimeRetryTimer;
   int _realtimeRetryAttempt = 0;
   bool _realtimeSubscriptionConfigured = false;
@@ -64,6 +66,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen>
   bool _isForeground = true;
   bool _realtimeRefreshInFlight = false;
   bool _realtimeRefreshQueued = false;
+  bool _bookingBroadcastRefreshQueued = false;
 
   @override
   void initState() {
@@ -71,6 +74,21 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen>
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _ensureRealtimeSubscription();
+    _ensureBookingStatusSubscription();
+  }
+
+  void _ensureBookingStatusSubscription() {
+    if (_bookingStatusSubscription != null) return;
+    _bookingStatusSubscription = ref
+        .read(chatRealtimeServiceProvider)
+        .subscribeBookingStatus(
+          // The broadcast is only an invalidation signal. The inbox RPC
+          // remains the source of truth for status, unread count and preview.
+          onChange: (_) => _refreshFromRealtime(bookingStatusBroadcast: true),
+          onConnection: (connected) {
+            if (connected) _refreshFromRealtime();
+          },
+        );
   }
 
   void _ensureRealtimeSubscription() {
@@ -125,6 +143,10 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen>
     _realtimeRetryTimer?.cancel();
     final subscription = _realtimeSubscription;
     if (subscription != null) unawaited(subscription.close());
+    final bookingStatusSubscription = _bookingStatusSubscription;
+    if (bookingStatusSubscription != null) {
+      unawaited(bookingStatusSubscription.close());
+    }
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -139,27 +161,51 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen>
     _isForeground = foreground;
     if (foreground) {
       _ensureRealtimeSubscription();
+      _ensureBookingStatusSubscription();
       _refreshFromRealtime();
     }
   }
 
-  void _refreshFromRealtime() {
+  void _refreshFromRealtime({bool bookingStatusBroadcast = false}) {
     if (!_isForeground || !mounted) return;
     if (_realtimeRefreshInFlight) {
       _realtimeRefreshQueued = true;
+      _bookingBroadcastRefreshQueued =
+          _bookingBroadcastRefreshQueued || bookingStatusBroadcast;
+      if (bookingStatusBroadcast && kDebugMode) {
+        debugPrint('[BookingBroadcast] inbox refresh queued');
+      }
       return;
     }
-    unawaited(_loadRealtimeFirstPage());
+    unawaited(
+      _loadRealtimeFirstPage(bookingStatusBroadcast: bookingStatusBroadcast),
+    );
   }
 
-  Future<void> _loadRealtimeFirstPage() async {
+  Future<void> _loadRealtimeFirstPage({
+    bool bookingStatusBroadcast = false,
+  }) async {
     _realtimeRefreshInFlight = true;
     do {
       _realtimeRefreshQueued = false;
+      final logBookingStatusRefresh =
+          bookingStatusBroadcast || _bookingBroadcastRefreshQueued;
+      _bookingBroadcastRefreshQueued = false;
       try {
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint('[BookingBroadcast] inbox refresh started');
+        }
         final page = await ref.read(chatRepositoryProvider).loadInbox();
         if (mounted) setState(() => _realtimeFirstPage = page);
-      } catch (_) {
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint('[BookingBroadcast] inbox refresh completed');
+        }
+      } catch (error) {
+        if (logBookingStatusRefresh && kDebugMode) {
+          debugPrint(
+            '[BookingBroadcast] inbox refresh failed type=${error.runtimeType}',
+          );
+        }
         // Preserve the last known list; manual refresh can retry.
       }
     } while (_realtimeRefreshQueued && mounted && _isForeground);
@@ -531,18 +577,21 @@ class _FilterBar extends StatelessWidget {
         _FilterChip(
           label: 'ทั้งหมด',
           selected: selected == _InboxFilter.all,
+          key: const ValueKey('chatInboxFilterAll'),
           onTap: () => onSelected(_InboxFilter.all),
         ),
         const SizedBox(width: 8),
         _FilterChip(
           label: 'กำลังดำเนินการ',
           selected: selected == _InboxFilter.active,
+          key: const ValueKey('chatInboxFilterActive'),
           onTap: () => onSelected(_InboxFilter.active),
         ),
         const SizedBox(width: 8),
         _FilterChip(
           label: 'สิ้นสุดแล้ว',
           selected: selected == _InboxFilter.ended,
+          key: const ValueKey('chatInboxFilterEnded'),
           onTap: () => onSelected(_InboxFilter.ended),
         ),
       ],
@@ -552,6 +601,7 @@ class _FilterBar extends StatelessWidget {
 
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
