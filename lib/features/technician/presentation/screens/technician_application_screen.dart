@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../phone/domain/thai_phone_number.dart';
 
 import 'package:fixmatch/core/widgets/auth_primary_button.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
@@ -132,8 +133,8 @@ class _TechnicianApplicationScreenState
     if (trimmed.isEmpty) {
       return 'กรุณากรอกเบอร์โทรศัพท์';
     }
-    if (!RegExp(r'^\+?[0-9\s-]{9,15}$').hasMatch(trimmed)) {
-      return 'กรุณากรอกหมายเลขโทรศัพท์ที่ถูกต้อง';
+    if (!isValidThaiPhoneNumber(trimmed)) {
+      return invalidThaiPhoneNumberMessage;
     }
     return null;
   }

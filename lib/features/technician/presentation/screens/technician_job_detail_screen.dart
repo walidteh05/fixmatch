@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../../../../features/customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../domain/technician_job.dart';
@@ -473,6 +474,8 @@ class _JobDetailBody extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 _CustomerInformationCard(
+                  bookingId: job.bookingId,
+                  bookingStatus: status.databaseValue,
                   customerDisplayName: job.customerDisplayName,
                   onOpenChat: onOpenChat,
                 ),
@@ -657,10 +660,14 @@ class _BookingHero extends StatelessWidget {
 
 class _CustomerInformationCard extends StatelessWidget {
   const _CustomerInformationCard({
+    required this.bookingId,
+    required this.bookingStatus,
     required this.customerDisplayName,
     required this.onOpenChat,
   });
 
+  final String bookingId;
+  final String bookingStatus;
   final String? customerDisplayName;
   final VoidCallback onOpenChat;
 
@@ -728,6 +735,13 @@ class _CustomerInformationCard extends StatelessWidget {
               ],
             ),
           ),
+          BookingPhoneButton(
+            bookingId: bookingId,
+            bookingStatus: bookingStatus,
+            accessibilityLabel: 'โทรหาลูกค้า',
+            buttonKey: const ValueKey('technicianBookingPhone'),
+          ),
+          const SizedBox(width: 4),
           IconButton.filled(
             key: const ValueKey('technicianBookingChat'),
             onPressed: onOpenChat,

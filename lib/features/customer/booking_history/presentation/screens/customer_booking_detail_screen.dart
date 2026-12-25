@@ -15,6 +15,7 @@ import '../../../../auth/application/auth_providers.dart';
 import '../../application/customer_booking_history_providers.dart';
 import '../../data/customer_booking_images_repository.dart';
 import '../../domain/customer_booking_history_models.dart';
+import '../../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../customer_booking_presentation_helpers.dart';
 import '../widgets/customer_booking_status_badge.dart';
 
@@ -633,6 +634,13 @@ class _TechnicianCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          BookingPhoneButton(
+            bookingId: booking.bookingId,
+            bookingStatus: booking.status.databaseValue,
+            accessibilityLabel: 'โทรหาช่าง',
+            buttonKey: const ValueKey('customerBookingPhone'),
+          ),
+          const SizedBox(width: 4),
           IconButton.filled(
             key: const ValueKey('customerBookingChat'),
             onPressed: onOpenChat,

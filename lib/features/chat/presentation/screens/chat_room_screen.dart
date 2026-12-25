@@ -16,6 +16,7 @@ import '../../application/chat_providers.dart';
 import '../../data/chat_image_repository.dart';
 import '../../data/chat_realtime_service.dart';
 import '../../domain/chat_models.dart';
+import '../../../phone/presentation/widgets/booking_phone_button.dart';
 
 enum ChatRoomRole { customer, technician }
 
@@ -847,6 +848,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         child: Column(
           children: [
             _RoomHeader(
+              bookingId: widget.bookingId,
+              bookingStatus: room?.bookingStatus,
               name: name == null || name.isEmpty ? null : name,
               initial:
                   _firstGrapheme(name) ??
@@ -1130,10 +1133,14 @@ class _RoomEntry {
 
 class _RoomHeader extends StatelessWidget {
   const _RoomHeader({
+    required this.bookingId,
+    required this.bookingStatus,
     required this.name,
     required this.initial,
     required this.onBack,
   });
+  final String bookingId;
+  final String? bookingStatus;
   final String? name;
   final String? initial;
   final VoidCallback onBack;
@@ -1172,7 +1179,13 @@ class _RoomHeader extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 40),
+        if (bookingStatus != null)
+          BookingPhoneButton(
+            bookingId: bookingId,
+            bookingStatus: bookingStatus!,
+            accessibilityLabel: 'โทรหาคู่สนทนา',
+            buttonKey: const ValueKey('chatRoomPhone'),
+          ),
       ],
     ),
   );

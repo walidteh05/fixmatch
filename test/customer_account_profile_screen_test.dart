@@ -96,6 +96,81 @@ void main() {
     expect(find.text('Updated Customer'), findsWidgets);
   });
 
+  testWidgets('invalid phone prevents customer profile save', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          authRepositoryProvider.overrideWithValue(authRepository),
+          customerAccountRepositoryProvider.overrideWithValue(
+            accountRepository,
+          ),
+          customerAddressRepositoryProvider.overrideWithValue(
+            addressRepository,
+          ),
+        ],
+        child: const MaterialApp(home: CustomerAccountProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip(
+        '\u{0e41}\u{0e01}\u{0e49}\u{0e44}\u{0e02}\u{0e42}\u{0e1b}\u{0e23}\u{0e44}\u{0e1f}\u{0e25}\u{0e4c}',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), '08123456789');
+    final saveButton = find.text(
+      '\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}\u{0e02}\u{0e49}\u{0e2d}\u{0e21}\u{0e39}\u{0e25}',
+    );
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง'), findsOneWidget);
+    expect(accountRepository.updatedFullName, isNull);
+    expect(accountRepository.updatedPhone, isNull);
+  });
+
+  testWidgets('empty optional customer profile phone remains valid', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          authRepositoryProvider.overrideWithValue(authRepository),
+          customerAccountRepositoryProvider.overrideWithValue(
+            accountRepository,
+          ),
+          customerAddressRepositoryProvider.overrideWithValue(
+            addressRepository,
+          ),
+        ],
+        child: const MaterialApp(home: CustomerAccountProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip(
+        '\u{0e41}\u{0e01}\u{0e49}\u{0e44}\u{0e02}\u{0e42}\u{0e1b}\u{0e23}\u{0e44}\u{0e1f}\u{0e25}\u{0e4c}',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), '');
+    final saveButton = find.text(
+      '\u{0e1a}\u{0e31}\u{0e19}\u{0e17}\u{0e36}\u{0e01}\u{0e02}\u{0e49}\u{0e2d}\u{0e21}\u{0e39}\u{0e25}',
+    );
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(accountRepository.updatedPhone, '');
+    expect(find.text('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง'), findsNothing);
+  });
+
   testWidgets('validates and creates an address, then refreshes the list', (
     tester,
   ) async {
@@ -390,6 +465,7 @@ class _FakeCustomerAccountRepository implements CustomerAccountRepository {
 
   CustomerProfileRecord profile;
   String? updatedFullName;
+  String? updatedPhone;
 
   @override
   Future<CustomerProfileRecord?> loadProfile({
@@ -403,6 +479,7 @@ class _FakeCustomerAccountRepository implements CustomerAccountRepository {
     required String phone,
   }) async {
     updatedFullName = fullName;
+    updatedPhone = phone;
     profile = CustomerProfileRecord(fullName: fullName, phone: phone);
     return profile;
   }

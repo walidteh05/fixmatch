@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../phone/domain/thai_phone_number.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../data/technician_profile_repository.dart';
 import '../../technician_providers.dart';
@@ -353,7 +354,9 @@ class _TechnicianProfileScreenState
                             type: TextInputType.phone,
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Enter your phone number'
-                                : null,
+                                : isValidThaiPhoneNumber(v)
+                                ? null
+                                : invalidThaiPhoneNumberMessage,
                           ),
                           _field('About you', _bio, lines: 4),
                           _field(

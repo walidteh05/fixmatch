@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../phone/domain/thai_phone_number.dart';
 
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
 import 'package:fixmatch/features/auth/domain/account_type.dart';
@@ -81,8 +82,8 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     if (trimmed.isEmpty) {
       return 'กรุณากรอกเบอร์โทรศัพท์';
     }
-    if (!RegExp(r'^\+?[0-9\s-]{9,15}$').hasMatch(trimmed)) {
-      return 'กรุณากรอกหมายเลขโทรศัพท์ที่ถูกต้อง';
+    if (!isValidThaiPhoneNumber(trimmed)) {
+      return invalidThaiPhoneNumberMessage;
     }
     return null;
   }

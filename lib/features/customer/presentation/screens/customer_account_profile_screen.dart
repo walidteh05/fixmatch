@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../phone/domain/thai_phone_number.dart';
 import '../widgets/customer_navigation_bar.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../application/customer_account_providers.dart';
@@ -70,8 +71,8 @@ class _CustomerAccountProfileScreenState
 
   String? _validatePhone(String? value) {
     final phone = value?.trim() ?? '';
-    if (phone.isNotEmpty && !RegExp(r'^\+?[0-9\s-]{9,15}$').hasMatch(phone)) {
-      return '\u{0e01}\u{0e23}\u{0e38}\u{0e13}\u{0e32}\u{0e15}\u{0e23}\u{0e27}\u{0e08}\u{0e2a}\u{0e2d}\u{0e1a}\u{0e40}\u{0e1a}\u{0e2d}\u{0e23}\u{0e4c}\u{0e42}\u{0e17}\u{0e23}\u{0e28}\u{0e31}\u{0e1e}\u{0e17}\u{0e4c}';
+    if (phone.isNotEmpty && !isValidThaiPhoneNumber(phone)) {
+      return invalidThaiPhoneNumberMessage;
     }
     return null;
   }

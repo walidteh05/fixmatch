@@ -125,6 +125,7 @@ void main() {
     expect(find.text('ลูกค้า'), findsOneWidget);
     expect(find.text('Test Technician'), findsNothing);
     expect(find.byIcon(Icons.chat_bubble_rounded), findsOneWidget);
+    expect(find.byKey(const ValueKey('technicianBookingPhone')), findsNothing);
     expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
     expect(
       tester
@@ -138,6 +139,10 @@ void main() {
       _detailApp(_FakeRepository()..status = TechnicianJobStatus.accepted),
     );
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('technicianBookingPhone')),
+      findsOneWidget,
+    );
     expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
     expect(find.byKey(const ValueKey('acceptTechnicianBooking')), findsNothing);
     expect(find.byKey(const ValueKey('rejectTechnicianBooking')), findsNothing);

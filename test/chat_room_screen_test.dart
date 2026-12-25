@@ -1136,6 +1136,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('ช่างประปา  ·  #AB12CD34'));
     expect(openedBookingId, 'booking-1');
+    expect(find.byKey(const ValueKey('chatRoomPhone')), findsOneWidget);
   });
 
   testWidgets('booking summary uses the service icon and status style', (

@@ -428,6 +428,7 @@ void main() {
     expect(find.text('รายละเอียดการจอง'), findsOneWidget);
     expect(find.text('ยืนยันนัดหมายแล้ว'), findsWidgets);
     expect(find.text('The air conditioner is leaking.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('customerBookingPhone')), findsOneWidget);
     expect(
       find.text('#${_pendingId.substring(0, 8).toUpperCase()}'),
       findsOneWidget,
@@ -456,6 +457,7 @@ void main() {
     );
     await tester.pumpWidget(_customerDetailApp(repository));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('customerBookingPhone')), findsNothing);
     expect(
       find.byKey(const ValueKey('customerBookingSummaryCard')),
       findsOneWidget,

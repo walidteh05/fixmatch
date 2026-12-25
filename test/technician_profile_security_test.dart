@@ -296,6 +296,40 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('invalid phone prevents technician profile save', (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final user = User.fromJson({
+      'id': 'user-a',
+      'app_metadata': <String, dynamic>{},
+      'user_metadata': <String, dynamic>{},
+      'aud': 'authenticated',
+      'email': 'tech@example.com',
+      'created_at': '2026-01-01T00:00:00.000Z',
+    })!;
+    final repository = _FakeTechnicianProfileRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          technicianProfileRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: const MaterialApp(home: TechnicianProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), '08123456789');
+    await tester.ensureVisible(find.text('Save profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง'), findsOneWidget);
+    expect(repository.saveCount, 0);
+  });
+
   testWidgets('profile Messages tab opens inbox and Profile returns', (
     tester,
   ) async {
@@ -445,6 +479,7 @@ http.Response _jsonResponse(int status, String body) => http.Response(
 class _FakeTechnicianProfileRepository implements TechnicianProfileRepository {
   int loadCount = 0;
   int signedUrlCount = 0;
+  int saveCount = 0;
   Completer<void>? saveCompleter;
   Object? saveError;
 
@@ -453,7 +488,7 @@ class _FakeTechnicianProfileRepository implements TechnicianProfileRepository {
     loadCount++;
     return const TechnicianProfileRecord(
       fullName: 'Technician One',
-      phone: '123456789',
+      phone: '0812345678',
       status: 'approved',
       bio: 'Experienced',
       yearsExperience: 4,
@@ -475,6 +510,7 @@ class _FakeTechnicianProfileRepository implements TechnicianProfileRepository {
     required String serviceArea,
     required int serviceRadiusKm,
   }) async {
+    saveCount++;
     if (saveCompleter != null) await saveCompleter!.future;
     if (saveError != null) throw saveError!;
   }
