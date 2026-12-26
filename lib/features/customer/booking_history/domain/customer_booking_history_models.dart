@@ -1,3 +1,5 @@
+import '../../../quotation/domain/booking_quotation.dart';
+
 enum CustomerBookingStatus {
   pending('pending', 'รอช่างตอบกลับ'),
   awaitingQuote('awaiting_quote', 'รอช่างเสนอราคา'),
@@ -57,6 +59,7 @@ class CustomerBookingHistoryItem {
     this.startedAt,
     this.completedAt,
     this.statusUpdatedAt,
+    this.acceptedQuotation,
   });
 
   final String bookingId;
@@ -77,6 +80,31 @@ class CustomerBookingHistoryItem {
   final DateTime? completedAt;
   final DateTime? statusUpdatedAt;
   final DateTime createdAt;
+  final BookingQuotation? acceptedQuotation;
+
+  CustomerBookingHistoryItem withAcceptedQuotation(
+    BookingQuotation? quotation,
+  ) => CustomerBookingHistoryItem(
+    bookingId: bookingId,
+    technicianName: technicianName,
+    serviceCategoryId: serviceCategoryId,
+    serviceCategoryName: serviceCategoryName,
+    scheduledAt: scheduledAt,
+    problemDescription: problemDescription,
+    status: status,
+    createdAt: createdAt,
+    rejectionReasonCode: rejectionReasonCode,
+    rejectionReasonDetail: rejectionReasonDetail,
+    cancellationReasonCode: cancellationReasonCode,
+    cancellationReasonDetail: cancellationReasonDetail,
+    acceptedAt: acceptedAt,
+    rejectedAt: rejectedAt,
+    cancelledAt: cancelledAt,
+    startedAt: startedAt,
+    completedAt: completedAt,
+    statusUpdatedAt: statusUpdatedAt,
+    acceptedQuotation: quotation,
+  );
 
   bool get isUpcomingOrActive => status.isUpcomingOrActive;
 

@@ -1,6 +1,9 @@
+import '../../quotation/domain/booking_quotation.dart';
+
 enum ChatMessageType {
   text('text'),
-  image('image');
+  image('image'),
+  quotation('quotation');
 
   const ChatMessageType(this.databaseValue);
   final String databaseValue;
@@ -8,6 +11,7 @@ enum ChatMessageType {
   static ChatMessageType fromDatabase(Object? value) => switch (value) {
     'text' => text,
     'image' => image,
+    'quotation' => quotation,
     _ => throw FormatException('Unknown chat message type: $value'),
   };
 }
@@ -85,6 +89,7 @@ class ChatMessage {
     this.conversationId,
     this.body,
     this.attachment,
+    this.quotation,
   });
 
   final String id;
@@ -95,6 +100,7 @@ class ChatMessage {
   final DateTime? sentAt;
   final String? body;
   final ChatAttachment? attachment;
+  final BookingQuotation? quotation;
 
   factory ChatMessage.fromRoomRow(Object? value) {
     final row = _asMap(value, 'message');
@@ -111,6 +117,7 @@ class ChatMessage {
     if (type == ChatMessageType.image && rawPath == null) {
       throw const FormatException('Sent image attachment is missing.');
     }
+    final rawQuotation = row['quotation'];
     return ChatMessage(
       id: _requiredString(row, 'message_id'),
       isMine: _requiredBool(row, 'is_mine'),
@@ -122,6 +129,9 @@ class ChatMessage {
       attachment: rawPath == null
           ? null
           : ChatAttachment(objectPath: rawPath, contentType: rawContentType!),
+      quotation: type == ChatMessageType.quotation && rawQuotation != null
+          ? BookingQuotation.fromMap(_asMap(rawQuotation, 'quotation'))
+          : null,
     );
   }
 }
@@ -203,6 +213,7 @@ class ChatRoom {
     required this.messages,
     required this.otherReadState,
     required this.pageSize,
+    this.quotationStatuses = const [],
   });
 
   final String bookingId;
@@ -217,6 +228,7 @@ class ChatRoom {
   final List<ChatMessage> messages;
   final ChatReadState otherReadState;
   final int pageSize;
+  final List<BookingQuotationStatusSnapshot> quotationStatuses;
 
   bool get hasConversation => conversationId != null;
   bool get mayHaveOlderMessages => messages.length >= pageSize;
@@ -234,6 +246,10 @@ class ChatRoom {
     final rawMessages = row['messages'];
     if (rawMessages is! List) {
       throw const FormatException('Chat room messages are invalid.');
+    }
+    final rawQuotationStatuses = row['quotation_statuses'] ?? const [];
+    if (rawQuotationStatuses is! List) {
+      throw const FormatException('Chat quotation statuses are invalid.');
     }
     final conversationId = _optionalString(row, 'conversation_id');
     if (conversationId == null && rawMessages.isNotEmpty) {
@@ -257,6 +273,9 @@ class ChatRoom {
         'last_read_message_id': row['other_read_message_id'],
       }),
       pageSize: pageSize,
+      quotationStatuses: rawQuotationStatuses
+          .map(BookingQuotationStatusSnapshot.fromRow)
+          .toList(growable: false),
     );
   }
 }

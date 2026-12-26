@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../quotation/domain/booking_quotation.dart';
 import '../domain/customer_booking_history_models.dart';
 
 abstract interface class CustomerBookingHistoryRepository {
@@ -34,7 +35,31 @@ class SupabaseCustomerBookingHistoryRepository
       params: {'p_booking_id': bookingId},
     );
     final rows = _parseRows(response);
-    return rows.isEmpty ? null : rows.single;
+    if (rows.isEmpty) return null;
+    final booking = rows.single;
+    final detailResponse = await _client.rpc(
+      'get_booking_details',
+      params: {'p_booking_id': bookingId},
+    );
+    if (detailResponse == null) return booking;
+    if (detailResponse is! Map) {
+      throw const FormatException('Invalid booking detail response.');
+    }
+    final detail = Map<String, dynamic>.from(detailResponse);
+    if (detail['booking_id'] != bookingId) {
+      throw const FormatException('Booking detail ID does not match request.');
+    }
+    if (!detail.containsKey('accepted_quotation')) return booking;
+    final acceptedQuotation = detail['accepted_quotation'];
+    if (acceptedQuotation == null) return booking;
+    if (acceptedQuotation is! Map) {
+      throw const FormatException('Invalid accepted quotation response.');
+    }
+    return booking.withAcceptedQuotation(
+      BookingQuotation.fromAcceptedDetails(
+        Map<String, dynamic>.from(acceptedQuotation),
+      ),
+    );
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'technician_job.dart';
+import '../../quotation/domain/booking_quotation.dart';
 
 enum TechnicianRejectionReason {
   unavailable('unavailable', 'Unavailable'),
@@ -90,6 +91,7 @@ class TechnicianJobDetail {
     this.address,
     this.customerDisplayName,
     this.serviceArea,
+    this.acceptedQuotation,
   });
 
   final String bookingId;
@@ -108,6 +110,7 @@ class TechnicianJobDetail {
   final TechnicianBookingAddress? address;
   final String? customerDisplayName;
   final TechnicianServiceArea? serviceArea;
+  final BookingQuotation? acceptedQuotation;
 
   factory TechnicianJobDetail.fromJson(Map<String, dynamic> json) {
     final addressJson = json['address'];
@@ -115,6 +118,10 @@ class TechnicianJobDetail {
       throw const FormatException('Invalid booking address payload.');
     }
     final serviceAreaJson = json['service_area'];
+    final acceptedQuotationJson = json['accepted_quotation'];
+    if (acceptedQuotationJson != null && acceptedQuotationJson is! Map) {
+      throw const FormatException('Invalid accepted quotation payload.');
+    }
 
     return TechnicianJobDetail(
       bookingId: _requiredString(json, 'booking_id'),
@@ -144,6 +151,11 @@ class TechnicianJobDetail {
               Map<String, dynamic>.from(serviceAreaJson),
             )
           : null,
+      acceptedQuotation: acceptedQuotationJson == null
+          ? null
+          : BookingQuotation.fromAcceptedDetails(
+              Map<String, dynamic>.from(acceptedQuotationJson as Map),
+            ),
     );
   }
 }

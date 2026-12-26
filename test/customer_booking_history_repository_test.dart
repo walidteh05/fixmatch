@@ -69,6 +69,12 @@ void main() {
           'test-key',
           httpClient: MockClient((request) async {
             bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+            if (request.url.path.endsWith('/get_booking_details')) {
+              return _jsonResponse(request, {
+                'booking_id': _bookingId,
+                'accepted_quotation': null,
+              });
+            }
             return _jsonResponse(request, returnRow ? [_row()] : []);
           }),
         );
@@ -84,9 +90,45 @@ void main() {
         expect(bodies, [
           {'p_booking_id': _bookingId},
           {'p_booking_id': _bookingId},
+          {'p_booking_id': _bookingId},
         ]);
       },
     );
+
+    test('loads accepted quotation for booking detail only', () async {
+      final paths = <String>[];
+      final client = SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        httpClient: MockClient((request) async {
+          paths.add(request.url.path);
+          if (request.url.path.endsWith('/get_booking_details')) {
+            return _jsonResponse(request, {
+              'booking_id': _bookingId,
+              'accepted_quotation': {
+                'quotation_id': 'q-1',
+                'revision_number': 2,
+                'description': 'Replace the lock',
+                'total_amount': 1200,
+                'accepted_at': '2026-12-08T11:00:00Z',
+              },
+            });
+          }
+          return _jsonResponse(request, [_row(status: 'accepted')]);
+        }),
+      );
+      addTearDown(client.dispose);
+
+      final booking = await SupabaseCustomerBookingHistoryRepository(client)
+          .loadBooking(bookingId: _bookingId);
+
+      expect(booking?.acceptedQuotation?.quotationId, 'q-1');
+      expect(booking?.acceptedQuotation?.totalAmount, 1200);
+      expect(paths, [
+        '/rest/v1/rpc/get_customer_booking_history',
+        '/rest/v1/rpc/get_booking_details',
+      ]);
+    });
 
     test(
       'rejects an unknown backend status instead of silently mislabeling it',
