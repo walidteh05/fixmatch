@@ -18,10 +18,432 @@ import 'package:fixmatch/features/chat/data/chat_realtime_service.dart';
 import 'package:fixmatch/features/chat/domain/chat_models.dart';
 import 'package:fixmatch/features/chat/presentation/screens/chat_inbox_screen.dart';
 import 'package:fixmatch/features/chat/presentation/screens/chat_room_screen.dart';
+import 'package:fixmatch/features/quotation/application/booking_quotation_providers.dart';
+import 'package:fixmatch/features/quotation/data/booking_quotation_repository.dart';
+import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
+import 'package:fixmatch/features/quotation/presentation/quotation_bottom_sheet.dart';
 
 import 'helpers/fake_chat_realtime_service.dart';
 
 void main() {
+  testWidgets('technician awaiting quote opens the quotation sheet', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    await _pumpRoom(tester, repository, role: ChatRoomRole.technician);
+
+    expect(
+      find.byKey(const ValueKey('chatRoomOfferQuotation')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('submitQuotationForm')), findsOneWidget);
+    expect(repository.sentBodies, isEmpty);
+    expect(repository.createdConversation, isFalse);
+  });
+
+  testWidgets('customer and non awaiting statuses do not show quote action', (
+    tester,
+  ) async {
+    await _pumpRoom(tester, _FakeChatRepository(_room(messages: const [])));
+    expect(find.byKey(const ValueKey('chatRoomOfferQuotation')), findsNothing);
+
+    for (final status in [
+      'pending',
+      'quote_sent',
+      'accepted',
+      'in_progress',
+      'completed',
+      'cancelled',
+      'rejected',
+      'unknown',
+    ]) {
+      await _pumpRoom(
+        tester,
+        _FakeChatRepository(_room(status: status, messages: const [])),
+        role: ChatRoomRole.technician,
+      );
+      expect(
+        find.byKey(const ValueKey('chatRoomOfferQuotation')),
+        findsNothing,
+        reason: 'status=$status',
+      );
+    }
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(status: 'awaiting_quote', canSend: false, messages: const []),
+      ),
+      role: ChatRoomRole.technician,
+    );
+    expect(find.byKey(const ValueKey('chatRoomOfferQuotation')), findsNothing);
+  });
+
+  testWidgets('detail route intent waits for room and opens once', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    await _pumpRoom(
+      tester,
+      repository,
+      role: ChatRoomRole.technician,
+      openQuotationOnLoad: true,
+    );
+
+    expect(find.byKey(const ValueKey('submitQuotationForm')), findsOneWidget);
+    expect(repository.roomLoadCount, 1);
+    expect(find.byType(QuotationBottomSheet), findsOneWidget);
+  });
+
+  testWidgets(
+    'quotation form validates and sends through quotation repository',
+    (tester) async {
+      final repository = _FakeChatRepository(_room(messages: const []));
+      final quotationRepository = _FakeBookingQuotationRepository();
+      quotationRepository.onSend = (quotation) {
+        repository.room = _room(
+          status: 'quote_sent',
+          canSend: true,
+          conversationId: 'conversation-1',
+          messages: [_quotationMessage(quotation)],
+        );
+      };
+      await _pumpRoom(
+        tester,
+        repository,
+        role: ChatRoomRole.technician,
+        quotationRepository: quotationRepository,
+      );
+      await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+      await tester.pumpAndSettle();
+
+      final submit = find.byKey(const ValueKey('submitQuotationForm'));
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      await tester.enterText(
+        find.byKey(const ValueKey('quotationDescriptionField')),
+        'Replace the tap',
+      );
+      final amountField = find.byKey(const ValueKey('quotationAmountField'));
+      await tester.enterText(amountField, '1300');
+      await tester.pump();
+      expect(tester.widget<TextField>(amountField).controller!.text, '1,300');
+      expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text('ส่งใบเสนอราคาแล้ว'), findsOneWidget);
+      expect(quotationRepository.requests, hasLength(1));
+      expect(quotationRepository.requests.single.bookingId, 'booking-1');
+      expect(quotationRepository.requests.single.draft.totalAmount, 1300);
+      expect(
+        find.byKey(const ValueKey('bookingQuotationCard')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('submitQuotationForm')), findsNothing);
+      expect(repository.createdConversation, isFalse);
+    },
+  );
+
+  testWidgets('double tapping submit sends one immutable request', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..sendGate = Completer<void>();
+    await _pumpRoom(
+      tester,
+      repository,
+      role: ChatRoomRole.technician,
+      quotationRepository: quotationRepository,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationDescriptionField')),
+      'ล้างแอร์',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationAmountField')),
+      '1300',
+    );
+    await tester.pump();
+    final submit = find.byKey(const ValueKey('submitQuotationForm'));
+    await tester.tap(submit);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(quotationRepository.requests, hasLength(1));
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('quotationDescriptionField')),
+          )
+          .enabled,
+      isFalse,
+    );
+    quotationRepository.sendGate!.complete();
+    await tester.pumpAndSettle();
+    expect(quotationRepository.requests, hasLength(1));
+  });
+
+  testWidgets('network retry reuses the same id and payload', (tester) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final quotationRepository = _FakeBookingQuotationRepository()..failures = 1;
+    await _pumpRoom(
+      tester,
+      repository,
+      role: ChatRoomRole.technician,
+      quotationRepository: quotationRepository,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationDescriptionField')),
+      'ล้างแอร์',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationAmountField')),
+      '1300',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('submitQuotationForm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('submitQuotationForm')), findsOneWidget);
+    expect(
+      find.text('ไม่สามารถยืนยันผลการส่งได้ กรุณาลองอีกครั้ง'),
+      findsOneWidget,
+    );
+    final firstRequest = quotationRepository.requests.single;
+    await tester.tap(find.byKey(const ValueKey('submitQuotationForm')));
+    await tester.pumpAndSettle();
+    expect(quotationRepository.requests, hasLength(2));
+    expect(
+      quotationRepository.requests[1].clientMessageId,
+      firstRequest.clientMessageId,
+    );
+    expect(quotationRepository.requests[1].draft.description, 'ล้างแอร์');
+    expect(quotationRepository.requests[1].draft.totalAmount, 1300);
+  });
+
+  testWidgets('retry works after server commit and realtime status change', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..failures = 1
+      ..commitBeforeFailure = true;
+    quotationRepository.onSend = (quotation) {
+      repository.room = _room(
+        status: 'quote_sent',
+        canSend: true,
+        messages: [_quotationMessage(quotation)],
+      );
+    };
+    await _pumpRoom(
+      tester,
+      repository,
+      role: ChatRoomRole.technician,
+      realtime: realtime,
+      quotationRepository: quotationRepository,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationDescriptionField')),
+      'ล้างแอร์',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationAmountField')),
+      '1300',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('submitQuotationForm')));
+    await tester.pumpAndSettle();
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: 'booking-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('กดส่งอีกครั้งเพื่อยืนยันผล โดยใช้ข้อมูลเดิม'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('submitQuotationForm')));
+    await tester.pumpAndSettle();
+
+    expect(quotationRepository.requests, hasLength(2));
+    expect(
+      quotationRepository.requests[0].clientMessageId,
+      quotationRepository.requests[1].clientMessageId,
+    );
+    expect(find.byKey(const ValueKey('bookingQuotationCard')), findsOneWidget);
+  });
+
+  testWidgets('quotation amount accepts only integer bounds', (tester) async {
+    for (final entry in <String, bool>{
+      '0': false,
+      '1': true,
+      '999999': true,
+      '1000000': false,
+      '-1': false,
+    }.entries) {
+      final repository = _FakeChatRepository(_room(messages: const []));
+      await _pumpRoom(tester, repository, role: ChatRoomRole.technician);
+      await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('quotationDescriptionField')),
+        'Repair',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('quotationAmountField')),
+        entry.key,
+      );
+      await tester.pump();
+
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('submitQuotationForm')),
+            )
+            .onPressed,
+        entry.value ? isNotNull : isNull,
+        reason: 'amount=${entry.key}',
+      );
+    }
+  });
+
+  testWidgets('decimal amount remains invalid instead of becoming an integer', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    await _pumpRoom(tester, repository, role: ChatRoomRole.technician);
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationDescriptionField')),
+      'Repair',
+    );
+    final amountField = find.byKey(const ValueKey('quotationAmountField'));
+    await tester.enterText(amountField, '1.50');
+    await tester.pump();
+
+    expect(tester.widget<TextField>(amountField).controller!.text, '1.50');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('submitQuotationForm')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('blank and whitespace descriptions keep the form disabled', (
+    tester,
+  ) async {
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: const [])),
+      role: ChatRoomRole.technician,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    final description = find.byKey(const ValueKey('quotationDescriptionField'));
+    await tester.enterText(description, '   ');
+    await tester.enterText(
+      find.byKey(const ValueKey('quotationAmountField')),
+      '1',
+    );
+    await tester.pump();
+
+    expect(find.text('กรุณากรอกรายละเอียดงาน'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('submitQuotationForm')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('status change while sheet is open disables submission', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_room(messages: const []));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(
+      tester,
+      repository,
+      role: ChatRoomRole.technician,
+      realtime: realtime,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+
+    repository.room = _room(
+      status: 'cancelled',
+      canSend: false,
+      messages: const [],
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.update,
+        bookingId: 'booking-1',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('quotationStatusChangedNotice')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('submitQuotationForm')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('quotation sheet closes with its close control on a small view', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_room(messages: const [])),
+      role: ChatRoomRole.technician,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferQuotation')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final amountField = find.byKey(const ValueKey('quotationAmountField'));
+    await tester.tap(amountField);
+    await tester.showKeyboard(amountField);
+    await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('submitQuotationForm')),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('closeQuotationSheet')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('submitQuotationForm')), findsNothing);
+  });
+
   testWidgets('empty room does not create a conversation until first send', (
     tester,
   ) async {
@@ -1576,16 +1998,22 @@ Future<void> _pumpRoom(
   WidgetTester tester,
   _FakeChatRepository repository, {
   ChatRoomRole role = ChatRoomRole.customer,
+  BookingQuotationRepository? quotationRepository,
   Object? roomError,
   FakeChatRealtimeService? realtime,
   ChatImageRepository? imageRepository,
   ChatImagePicker? picker,
   bool settle = true,
+  bool openQuotationOnLoad = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
+      key: ObjectKey(repository),
       overrides: [
         chatRepositoryProvider.overrideWithValue(repository),
+        bookingQuotationRepositoryProvider.overrideWithValue(
+          quotationRepository ?? _FakeBookingQuotationRepository(),
+        ),
         chatRealtimeServiceProvider.overrideWithValue(
           realtime ?? FakeChatRealtimeService(),
         ),
@@ -1600,6 +2028,7 @@ Future<void> _pumpRoom(
         home: ChatRoomScreen(
           bookingId: 'booking-1',
           role: role,
+          openQuotationOnLoad: openQuotationOnLoad,
           onOpenBooking: (_) {},
         ),
       ),
@@ -1649,6 +2078,16 @@ ChatMessage _message(
   deliveryStatus: ChatDeliveryStatus.sent,
   sentAt: at ?? DateTime(2026, 12, 24, 10),
   body: body,
+);
+
+ChatMessage _quotationMessage(BookingQuotation quotation) => ChatMessage(
+  id: quotation.messageId ?? 'quotation:${quotation.quotationId}',
+  conversationId: 'conversation-1',
+  isMine: true,
+  type: ChatMessageType.quotation,
+  deliveryStatus: ChatDeliveryStatus.sent,
+  sentAt: quotation.createdAt,
+  quotation: quotation,
 );
 
 ChatConversation _conversation() => ChatConversation(
@@ -1830,6 +2269,45 @@ class _FakeChatRepository implements ChatRepository {
       deliveryStatus: ChatDeliveryStatus.sent,
     );
   }
+}
+
+class _FakeBookingQuotationRepository implements BookingQuotationRepository {
+  final requests = <SendBookingQuotationRequest>[];
+  Completer<void>? sendGate;
+  int failures = 0;
+  bool commitBeforeFailure = false;
+  void Function(BookingQuotation quotation)? onSend;
+
+  @override
+  Future<BookingQuotation> send(SendBookingQuotationRequest request) async {
+    requests.add(request);
+    await sendGate?.future;
+    final quotation = BookingQuotation(
+      quotationId: 'quotation-1',
+      bookingId: request.bookingId,
+      messageId: 'quotation-message-1',
+      revisionNumber: 1,
+      description: request.draft.description,
+      totalAmount: request.draft.totalAmount,
+      status: QuotationStatus.sent,
+      createdAt: DateTime(2026, 12, 24, 11),
+      bookingStatus: 'quote_sent',
+    );
+    if (failures > 0) {
+      failures--;
+      if (commitBeforeFailure) onSend?.call(quotation);
+      throw const BookingQuotationFailure(BookingQuotationFailureKind.network);
+    }
+    onSend?.call(quotation);
+    return quotation;
+  }
+
+  @override
+  Future<BookingQuotation> respond({
+    required String bookingId,
+    required String quotationId,
+    required QuotationResponseAction action,
+  }) => throw UnimplementedError();
 }
 
 class _FakeChatImagePicker implements ChatImagePicker {

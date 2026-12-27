@@ -140,15 +140,17 @@ class _TechnicianJobDetailScreenState
       target: TechnicianJobStatus.completed,
     ),
     onOpenChat: _openChatRoom,
+    onOpenQuotation: () => _openChatRoom(openQuotation: true),
   );
 
-  Future<void> _openChatRoom() async {
+  Future<void> _openChatRoom({bool openQuotation = false}) async {
     if (_openingChat || !mounted) return;
     _openingChat = true;
     try {
       await context.pushNamed(
         AppRoute.technicianChatRoom,
         pathParameters: {'bookingId': widget.bookingId},
+        extra: openQuotation,
       );
     } finally {
       _openingChat = false;
@@ -443,6 +445,7 @@ class _JobDetailBody extends StatelessWidget {
     required this.onStart,
     required this.onComplete,
     required this.onOpenChat,
+    required this.onOpenQuotation,
   });
 
   final TechnicianJobDetail job;
@@ -455,6 +458,7 @@ class _JobDetailBody extends StatelessWidget {
   final VoidCallback onStart;
   final VoidCallback onComplete;
   final VoidCallback onOpenChat;
+  final VoidCallback onOpenQuotation;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -529,6 +533,7 @@ class _JobDetailBody extends StatelessWidget {
         onStart: onStart,
         onComplete: onComplete,
         onOpenChat: onOpenChat,
+        onOpenQuotation: onOpenQuotation,
       ),
     ],
   );
@@ -1123,6 +1128,7 @@ class _StickyActions extends StatelessWidget {
     required this.onStart,
     required this.onComplete,
     required this.onOpenChat,
+    required this.onOpenQuotation,
   });
 
   final TechnicianJobDetail job;
@@ -1133,6 +1139,7 @@ class _StickyActions extends StatelessWidget {
   final VoidCallback onStart;
   final VoidCallback onComplete;
   final VoidCallback onOpenChat;
+  final VoidCallback onOpenQuotation;
 
   @override
   Widget build(BuildContext context) {
@@ -1177,8 +1184,8 @@ class _StickyActions extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: FilledButton.icon(
-            key: const ValueKey('prepareTechnicianQuoteDisabled'),
-            onPressed: null,
+            key: const ValueKey('offerTechnicianQuotation'),
+            onPressed: submitting ? null : onOpenQuotation,
             icon: const Icon(Icons.request_quote_outlined),
             label: const Text('เสนอราคา'),
           ),

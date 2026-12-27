@@ -165,6 +165,7 @@ void main() {
     tester,
   ) async {
     _setTallViewport(tester);
+    final quotationIntents = <bool>[];
     final router = GoRouter(
       initialLocation: '/technician/jobs/$_bookingId',
       routes: [
@@ -178,8 +179,12 @@ void main() {
         GoRoute(
           path: '/technician/chat/:bookingId',
           name: AppRoute.technicianChatRoom,
-          builder: (context, state) =>
-              Scaffold(body: Text('chat:${state.pathParameters['bookingId']}')),
+          builder: (context, state) {
+            quotationIntents.add(state.extra == true);
+            return Scaffold(
+              body: Text('chat:${state.pathParameters['bookingId']}'),
+            );
+          },
         ),
       ],
     );
@@ -206,6 +211,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('technicianBookingChat')));
     await tester.pumpAndSettle();
     expect(find.text('chat:$_bookingId'), findsOneWidget);
+    expect(quotationIntents.last, isFalse);
     router.pop();
     await tester.pumpAndSettle();
 
@@ -214,14 +220,14 @@ void main() {
     expect(find.text('chat:$_bookingId'), findsOneWidget);
     router.pop();
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
-          )
-          .onPressed,
-      isNull,
+    final offerButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('offerTechnicianQuotation')),
     );
+    expect(offerButton.onPressed, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('offerTechnicianQuotation')));
+    await tester.pumpAndSettle();
+    expect(find.text('chat:$_bookingId'), findsOneWidget);
+    expect(quotationIntents.last, isTrue);
   });
 
   testWidgets('accept confirms and sends only awaiting_quote', (tester) async {
@@ -279,10 +285,10 @@ void main() {
     expect(
       tester
           .widget<FilledButton>(
-            find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
+            find.byKey(const ValueKey('offerTechnicianQuotation')),
           )
           .onPressed,
-      isNull,
+      isNotNull,
     );
   });
 
@@ -695,10 +701,10 @@ void main() {
           find.byKey(const ValueKey('chatTechnicianCustomer')),
         );
         final quote = tester.widget<FilledButton>(
-          find.byKey(const ValueKey('prepareTechnicianQuoteDisabled')),
+          find.byKey(const ValueKey('offerTechnicianQuotation')),
         );
         expect(chat.onPressed, isNotNull);
-        expect(quote.onPressed, isNull);
+        expect(quote.onPressed, isNotNull);
       }
       if (entry.key == TechnicianJobStatus.quoteSent) {
         expect(

@@ -662,9 +662,11 @@ class _ConversationTile extends StatelessWidget {
     final subtitle =
         '${conversation.serviceCategory} • '
         '#${conversation.bookingShortCode}';
-    final preview = conversation.lastMessageType == ChatMessageType.image
-        ? 'รูปภาพ'
-        : conversation.lastMessagePreview ?? '';
+    final preview = switch (conversation.lastMessageType) {
+      ChatMessageType.image => 'รูปภาพ',
+      ChatMessageType.quotation => 'ใบเสนอราคา',
+      _ => conversation.lastMessagePreview ?? '',
+    };
 
     return Semantics(
       button: true,
@@ -744,9 +746,14 @@ class _ConversationTile extends StatelessWidget {
                     Row(
                       children: [
                         if (conversation.lastMessageType ==
-                            ChatMessageType.image) ...[
-                          const Icon(
-                            Icons.image_outlined,
+                                ChatMessageType.image ||
+                            conversation.lastMessageType ==
+                                ChatMessageType.quotation) ...[
+                          Icon(
+                            conversation.lastMessageType ==
+                                    ChatMessageType.image
+                                ? Icons.image_outlined
+                                : Icons.receipt_long_outlined,
                             size: 16,
                             color: AppColors.textSecondary,
                           ),

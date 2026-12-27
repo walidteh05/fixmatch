@@ -62,6 +62,28 @@ void main() {
     expect(find.text('1'), findsOneWidget);
   });
 
+  testWidgets('quotation Inbox preview is labeled instead of image or text', (
+    tester,
+  ) async {
+    await _pumpInbox(
+      tester,
+      _FakeChatRepository([
+        _conversation(
+          name: 'ช่างแอร์',
+          preview: 'internal preview should not replace label',
+          type: ChatMessageType.quotation,
+        ),
+      ]),
+    );
+
+    expect(find.text('ใบเสนอราคา'), findsOneWidget);
+    expect(
+      find.text('internal preview should not replace label'),
+      findsNothing,
+    );
+    expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+  });
+
   testWidgets('booking status broadcast moves inbox item between filters', (
     tester,
   ) async {
