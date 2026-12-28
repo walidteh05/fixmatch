@@ -18,7 +18,7 @@ void main() {
     expect(find.text('ใบเสนอราคา'), findsOneWidget);
     expect(find.text('ล้างแอร์และล้างท่อน้ำทิ้ง'), findsOneWidget);
     expect(find.text('฿1,300'), findsOneWidget);
-    expect(find.text('รอการยืนยันราคา'), findsOneWidget);
+    expect(find.text('รอคุณยืนยันราคา'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -27,7 +27,7 @@ void main() {
   ) async {
     final cases = <(QuotationStatus, String, bool)>{
       (QuotationStatus.sent, 'รอลูกค้ายืนยันราคา', true),
-      (QuotationStatus.sent, 'รอการยืนยันราคา', false),
+      (QuotationStatus.sent, 'รอคุณยืนยันราคา', false),
       (QuotationStatus.accepted, 'ยืนยันราคาแล้ว', false),
       (QuotationStatus.revisionRequested, 'ขอปรับราคาแล้ว', false),
       (QuotationStatus.cancelled, 'ใบเสนอราคาถูกยกเลิก', false),
@@ -191,7 +191,7 @@ void main() {
     );
 
     expect(find.text('฿999,999'), findsOneWidget);
-    expect(find.text('รอการยืนยันราคา'), findsOneWidget);
+    expect(find.text('รอคุณยืนยันราคา'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

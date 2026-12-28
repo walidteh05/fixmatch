@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_text_styles.dart';
 import '../domain/booking_quotation.dart';
+import 'expandable_quotation_description.dart';
 
 class BookingQuotationCard extends StatelessWidget {
   const BookingQuotationCard({
@@ -11,6 +12,10 @@ class BookingQuotationCard extends StatelessWidget {
     required this.messageId,
     required this.expanded,
     required this.onToggleExpanded,
+    this.showCustomerActions = false,
+    this.actionsBusy = false,
+    this.onAccept,
+    this.onRequestRevision,
     this.statusOverride,
     super.key,
   });
@@ -20,6 +25,10 @@ class BookingQuotationCard extends StatelessWidget {
   final String messageId;
   final bool expanded;
   final VoidCallback onToggleExpanded;
+  final bool showCustomerActions;
+  final bool actionsBusy;
+  final VoidCallback? onAccept;
+  final VoidCallback? onRequestRevision;
   final QuotationStatus? statusOverride;
 
   @override
@@ -76,65 +85,11 @@ class BookingQuotationCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final style = AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.textPrimary,
-                          );
-                          final painter = TextPainter(
-                            text: TextSpan(text: description, style: style),
-                            textDirection: Directionality.of(context),
-                            textScaler: MediaQuery.textScalerOf(context),
-                            maxLines: 4,
-                          )..layout(maxWidth: constraints.maxWidth);
-                          final hasMore = painter.didExceedMaxLines;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 180),
-                                alignment: Alignment.topCenter,
-                                curve: Curves.easeInOut,
-                                child: Text(
-                                  description,
-                                  key: ValueKey(
-                                    'quotationDescription:$messageId',
-                                  ),
-                                  softWrap: true,
-                                  maxLines: expanded ? null : 4,
-                                  overflow: expanded
-                                      ? TextOverflow.visible
-                                      : TextOverflow.ellipsis,
-                                  style: style,
-                                ),
-                              ),
-                              if (hasMore)
-                                TextButton(
-                                  key: ValueKey(
-                                    'quotationDescriptionToggle:$messageId',
-                                  ),
-                                  onPressed: onToggleExpanded,
-                                  style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 3,
-                                    ),
-                                    minimumSize: const Size(0, 32),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    alignment: Alignment.centerLeft,
-                                  ),
-                                  child: Text(
-                                    expanded ? 'แสดงน้อยลง' : 'อ่านเพิ่มเติม',
-                                    style: const TextStyle(
-                                      color: AppColors.brand,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
+                      ExpandableQuotationDescription(
+                        description: description,
+                        messageId: messageId,
+                        expanded: expanded,
+                        onToggle: onToggleExpanded,
                       ),
                       const SizedBox(height: 8),
                       _QuotationStatusBadge(view: statusView),
@@ -175,6 +130,51 @@ class BookingQuotationCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (showCustomerActions) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    key: ValueKey('quotationAccept:$messageId'),
+                    onPressed: actionsBusy ? null : onAccept,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.brand,
+                      foregroundColor: AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: actionsBusy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.surface,
+                            ),
+                          )
+                        : const Icon(Icons.check_rounded),
+                    label: const Text('ยืนยันราคา'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton(
+                    key: ValueKey('quotationRevision:$messageId'),
+                    onPressed: actionsBusy ? null : onRequestRevision,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.brand,
+                      side: const BorderSide(color: AppColors.brand),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('ขอปรับราคา'),
+                  ),
+                ),
+              ],
             ],
           ],
         ),
@@ -227,8 +227,8 @@ class _QuotationStatusView {
 _QuotationStatusView _statusView(QuotationStatus status, bool technician) =>
     switch (status) {
       QuotationStatus.sent => _QuotationStatusView(
-        technician ? 'รอลูกค้ายืนยันราคา' : 'รอการยืนยันราคา',
-        const Color(0xFF8255C7),
+        technician ? 'รอลูกค้ายืนยันราคา' : 'รอคุณยืนยันราคา',
+        const Color(0xFFC27A00),
       ),
       QuotationStatus.accepted => const _QuotationStatusView(
         'ยืนยันราคาแล้ว',

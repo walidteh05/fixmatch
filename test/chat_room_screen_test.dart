@@ -25,6 +25,11 @@ import 'package:fixmatch/features/quotation/presentation/quotation_bottom_sheet.
 
 import 'helpers/fake_chat_realtime_service.dart';
 
+const _respondableBookingId = '10000000-0000-4000-8000-000000000001';
+const _respondableConversationId = '20000000-0000-4000-8000-000000000002';
+const _respondableQuotationId = '30000000-0000-4000-8000-000000000003';
+const _respondableMessageId = '40000000-0000-4000-8000-000000000004';
+
 void main() {
   testWidgets('technician awaiting quote opens the quotation sheet', (
     tester,
@@ -78,6 +83,500 @@ void main() {
       role: ChatRoomRole.technician,
     );
     expect(find.byKey(const ValueKey('chatRoomOfferQuotation')), findsNothing);
+  });
+
+  testWidgets('customer can respond only to latest sent quotation', (
+    tester,
+  ) async {
+    const bookingId = '10000000-0000-4000-8000-000000000001';
+    const conversationId = '20000000-0000-4000-8000-000000000002';
+    const oldQuotationId = '30000000-0000-4000-8000-000000000003';
+    const latestQuotationId = '40000000-0000-4000-8000-000000000004';
+    final oldQuotation = BookingQuotation(
+      quotationId: oldQuotationId,
+      messageId: '50000000-0000-4000-8000-000000000005',
+      revisionNumber: 1,
+      description: 'Previous quotation',
+      totalAmount: 1200,
+      status: QuotationStatus.revisionRequested,
+    );
+    final latestQuotation = BookingQuotation(
+      quotationId: latestQuotationId,
+      messageId: '60000000-0000-4000-8000-000000000006',
+      revisionNumber: 2,
+      description: 'Latest quotation',
+      totalAmount: 1300,
+      status: QuotationStatus.sent,
+    );
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(
+          bookingId: bookingId,
+          status: 'quote_sent',
+          conversationId: conversationId,
+          messages: [
+            _quotationMessage(oldQuotation, mine: false),
+            _quotationMessage(latestQuotation, mine: false),
+          ],
+          quotationStatuses: const [
+            BookingQuotationStatusSnapshot(
+              quotationId: oldQuotationId,
+              revisionNumber: 1,
+              status: QuotationStatus.revisionRequested,
+            ),
+            BookingQuotationStatusSnapshot(
+              quotationId: latestQuotationId,
+              revisionNumber: 2,
+              status: QuotationStatus.sent,
+            ),
+          ],
+        ),
+      ),
+      bookingId: bookingId,
+    );
+
+    expect(
+      find.byKey(ValueKey('quotationAccept:${oldQuotation.messageId}')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(ValueKey('quotationRevision:${oldQuotation.messageId}')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(ValueKey('quotationAccept:${latestQuotation.messageId}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('quotationRevision:${latestQuotation.messageId}')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('technician sees sent status but never customer actions', (
+    tester,
+  ) async {
+    final quotation = BookingQuotation(
+      quotationId: _respondableQuotationId,
+      bookingId: _respondableBookingId,
+      messageId: _respondableMessageId,
+      revisionNumber: 1,
+      description: 'Air conditioner service',
+      totalAmount: 1300,
+      status: QuotationStatus.sent,
+    );
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(
+          bookingId: _respondableBookingId,
+          status: 'quote_sent',
+          conversationId: _respondableConversationId,
+          messages: [_quotationMessage(quotation)],
+          quotationStatuses: const [
+            BookingQuotationStatusSnapshot(
+              quotationId: _respondableQuotationId,
+              revisionNumber: 1,
+              status: QuotationStatus.sent,
+            ),
+          ],
+        ),
+      ),
+      bookingId: _respondableBookingId,
+      role: ChatRoomRole.technician,
+    );
+
+    expect(find.text('รอลูกค้ายืนยันราคา'), findsNWidgets(2));
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('quotationRevision:$_respondableMessageId')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('respond actions are hidden for stale status and invalid ids', (
+    tester,
+  ) async {
+    final quotation = BookingQuotation(
+      quotationId: _respondableQuotationId,
+      bookingId: _respondableBookingId,
+      messageId: _respondableMessageId,
+      revisionNumber: 1,
+      description: 'Air conditioner service',
+      totalAmount: 1300,
+      status: QuotationStatus.sent,
+    );
+    final status = BookingQuotationStatusSnapshot(
+      quotationId: _respondableQuotationId,
+      revisionNumber: 1,
+      status: QuotationStatus.sent,
+    );
+
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(
+          bookingId: _respondableBookingId,
+          status: 'accepted',
+          conversationId: _respondableConversationId,
+          messages: [_quotationMessage(quotation, mine: false)],
+          quotationStatuses: [status],
+        ),
+      ),
+      bookingId: _respondableBookingId,
+    );
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(
+          bookingId: _respondableBookingId,
+          status: 'quote_sent',
+          conversationId: _respondableConversationId,
+          messages: [_quotationMessage(quotation, mine: false)],
+        ),
+      ),
+      bookingId: _respondableBookingId,
+    );
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(
+        _room(
+          status: 'quote_sent',
+          conversationId: 'not-a-uuid',
+          messages: [_quotationMessage(quotation, mine: false)],
+          quotationStatuses: [status],
+        ),
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('accept confirmation displays amount and calls response RPC', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+    expect(find.text('รอคุณยืนยันราคา'), findsNWidgets(2));
+    expect(find.text('฿1,300'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ยืนยันใบเสนอราคา?'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('฿1,300'),
+      ),
+      findsOneWidget,
+    );
+    expect(quotationRepository.responses, isEmpty);
+    await tester.tap(find.text('ยกเลิก'));
+    await tester.pumpAndSettle();
+    expect(quotationRepository.responses, isEmpty);
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmQuotationResponse')));
+    await tester.pumpAndSettle();
+
+    expect(quotationRepository.responses, hasLength(1));
+    expect(
+      quotationRepository.responses.single.bookingId,
+      _respondableBookingId,
+    );
+    expect(
+      quotationRepository.responses.single.quotationId,
+      _respondableQuotationId,
+    );
+    expect(
+      quotationRepository.responses.single.action,
+      QuotationResponseAction.accept,
+    );
+    expect(find.text('ยืนยันราคาและนัดหมายแล้ว'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('quotationRevision:$_respondableMessageId')),
+      findsNothing,
+    );
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('request revision calls same quotation with revision action', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationRevision:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ขอปรับราคา?'), findsOneWidget);
+    expect(
+      find.text(
+        'คุณสามารถพูดคุยกับช่างผ่านแชตเพื่อขอปรับรายละเอียด หรือราคาค่าบริการใหม่ได้',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('confirmQuotationResponse')));
+    await tester.pumpAndSettle();
+
+    expect(quotationRepository.responses, hasLength(1));
+    expect(
+      quotationRepository.responses.single.action,
+      QuotationResponseAction.requestRevision,
+    );
+    expect(
+      quotationRepository.responses.single.quotationId,
+      _respondableQuotationId,
+    );
+    expect(find.text('ส่งคำขอปรับราคาแล้ว'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('quotationRevision:$_respondableMessageId')),
+      findsNothing,
+    );
+    expect(find.text('ขอปรับราคาแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('network response race refreshes before reporting success', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..responseFailures = 1
+      ..commitBeforeResponseFailure = true
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmQuotationResponse')));
+    await tester.pumpAndSettle();
+
+    expect(quotationRepository.responses, hasLength(1));
+    expect(find.text('ยืนยันราคาและนัดหมายแล้ว'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('network retry uses the same quotation and action', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..responseFailures = 1
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationRevision:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('confirmQuotationResponse'));
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('quotationResponseError')),
+      findsOneWidget,
+    );
+    expect(quotationRepository.responses, hasLength(1));
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(quotationRepository.responses, hasLength(2));
+    expect(
+      quotationRepository.responses.map((call) => call.quotationId),
+      everyElement(_respondableQuotationId),
+    );
+    expect(
+      quotationRepository.responses.map((call) => call.action),
+      everyElement(QuotationResponseAction.requestRevision),
+    );
+    expect(find.text('ส่งคำขอปรับราคาแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('double tap while response is pending sends one RPC', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..responseGate = Completer<void>()
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('confirmQuotationResponse'));
+    await tester.tap(confirm);
+    await tester.pump();
+    expect(quotationRepository.responses, hasLength(1));
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    quotationRepository.responseGate!.complete();
+    await tester.pumpAndSettle();
+    expect(quotationRepository.responses, hasLength(1));
+  });
+
+  testWidgets('booking broadcast before response prevents stale overwrite', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final realtime = FakeChatRealtimeService();
+    final quotationRepository = _FakeBookingQuotationRepository()
+      ..responseGate = Completer<void>()
+      ..onRespond = (response) =>
+          repository.room = _roomAfterResponse(response);
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      realtime: realtime,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmQuotationResponse')));
+    await tester.pump();
+    final acceptedRoom = _roomAfterResponse(
+      BookingQuotation(
+        quotationId: _respondableQuotationId,
+        bookingId: _respondableBookingId,
+        messageId: _respondableMessageId,
+        revisionNumber: 1,
+        description: 'Air conditioner service',
+        totalAmount: 1300,
+        status: QuotationStatus.accepted,
+        bookingStatus: 'accepted',
+      ),
+    );
+    repository.room = acceptedRoom;
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: _respondableBookingId,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    quotationRepository.responseGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('ยืนยันนัดหมายแล้ว'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('booking status changed while dialog is open blocks response', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository(_respondableRoom());
+    final quotationRepository = _FakeBookingQuotationRepository();
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _respondableBookingId,
+      quotationRepository: quotationRepository,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('quotationAccept:$_respondableMessageId')),
+    );
+    await tester.pumpAndSettle();
+    repository.room = _roomAfterResponse(
+      BookingQuotation(
+        quotationId: _respondableQuotationId,
+        bookingId: _respondableBookingId,
+        messageId: _respondableMessageId,
+        revisionNumber: 1,
+        description: 'Air conditioner service',
+        totalAmount: 1300,
+        status: QuotationStatus.cancelled,
+        bookingStatus: 'cancelled',
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('confirmQuotationResponse')));
+    await tester.pumpAndSettle();
+
+    expect(quotationRepository.responses, isEmpty);
+    expect(
+      find.text(
+        'ใบเสนอราคานี้หรือสถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('detail route intent waits for room and opens once', (
@@ -1997,6 +2496,7 @@ void main() {
 Future<void> _pumpRoom(
   WidgetTester tester,
   _FakeChatRepository repository, {
+  String bookingId = 'booking-1',
   ChatRoomRole role = ChatRoomRole.customer,
   BookingQuotationRepository? quotationRepository,
   Object? roomError,
@@ -2021,12 +2521,12 @@ Future<void> _pumpRoom(
           chatImageRepositoryProvider.overrideWithValue(imageRepository),
         if (picker != null) chatImagePickerProvider.overrideWithValue(picker),
         if (roomError != null)
-          chatRoomProvider('booking-1')
+          chatRoomProvider(bookingId)
               .overrideWith((ref) async => throw roomError),
       ],
       child: MaterialApp(
         home: ChatRoomScreen(
-          bookingId: 'booking-1',
+          bookingId: bookingId,
           role: role,
           openQuotationOnLoad: openQuotationOnLoad,
           onOpenBooking: (_) {},
@@ -2042,14 +2542,16 @@ Future<void> _pumpRoom(
 }
 
 ChatRoom _room({
+  String bookingId = 'booking-1',
   String status = 'awaiting_quote',
   String serviceCategory = 'ช่างประปา',
   bool canSend = true,
   String? conversationId = 'conversation-1',
   required List<ChatMessage> messages,
   ChatReadState? otherReadState,
+  List<BookingQuotationStatusSnapshot> quotationStatuses = const [],
 }) => ChatRoom(
-  bookingId: 'booking-1',
+  bookingId: bookingId,
   bookingShortCode: 'AB12CD34',
   bookingStatus: status,
   serviceCategory: serviceCategory,
@@ -2063,6 +2565,65 @@ ChatRoom _room({
       otherReadState ??
       const ChatReadState(lastReadAt: null, lastReadMessageId: null),
   pageSize: 30,
+  quotationStatuses: quotationStatuses,
+);
+
+ChatRoom _respondableRoom() {
+  final quotation = BookingQuotation(
+    quotationId: _respondableQuotationId,
+    bookingId: _respondableBookingId,
+    messageId: _respondableMessageId,
+    revisionNumber: 1,
+    description: 'Air conditioner service',
+    totalAmount: 1300,
+    status: QuotationStatus.sent,
+    bookingStatus: 'quote_sent',
+  );
+  return _room(
+    bookingId: _respondableBookingId,
+    status: 'quote_sent',
+    conversationId: _respondableConversationId,
+    messages: [_quotationMessage(quotation, mine: false)],
+    quotationStatuses: const [
+      BookingQuotationStatusSnapshot(
+        quotationId: _respondableQuotationId,
+        revisionNumber: 1,
+        status: QuotationStatus.sent,
+      ),
+    ],
+  );
+}
+
+ChatRoom _roomAfterResponse(BookingQuotation response) => _room(
+  bookingId: _respondableBookingId,
+  status: response.bookingStatus ?? 'quote_sent',
+  conversationId: _respondableConversationId,
+  messages: [
+    _quotationMessage(
+      BookingQuotation(
+        quotationId: _respondableQuotationId,
+        bookingId: _respondableBookingId,
+        messageId: _respondableMessageId,
+        revisionNumber: 1,
+        description: 'Air conditioner service',
+        totalAmount: 1300,
+        status: response.status,
+        bookingStatus: response.bookingStatus,
+        respondedAt: response.respondedAt,
+        acceptedAt: response.acceptedAt,
+      ),
+      mine: false,
+    ),
+  ],
+  quotationStatuses: [
+    BookingQuotationStatusSnapshot(
+      quotationId: _respondableQuotationId,
+      revisionNumber: 1,
+      status: response.status,
+      respondedAt: response.respondedAt,
+      acceptedAt: response.acceptedAt,
+    ),
+  ],
 );
 
 ChatMessage _message(
@@ -2080,15 +2641,18 @@ ChatMessage _message(
   body: body,
 );
 
-ChatMessage _quotationMessage(BookingQuotation quotation) => ChatMessage(
-  id: quotation.messageId ?? 'quotation:${quotation.quotationId}',
-  conversationId: 'conversation-1',
-  isMine: true,
-  type: ChatMessageType.quotation,
-  deliveryStatus: ChatDeliveryStatus.sent,
-  sentAt: quotation.createdAt,
-  quotation: quotation,
-);
+ChatMessage _quotationMessage(BookingQuotation quotation, {bool mine = true}) =>
+    ChatMessage(
+      id: quotation.messageId ?? 'quotation:${quotation.quotationId}',
+      conversationId: quotation.bookingId == _respondableBookingId
+          ? _respondableConversationId
+          : 'conversation-1',
+      isMine: mine,
+      type: ChatMessageType.quotation,
+      deliveryStatus: ChatDeliveryStatus.sent,
+      sentAt: quotation.createdAt,
+      quotation: quotation,
+    );
 
 ChatConversation _conversation() => ChatConversation(
   bookingId: 'booking-1',
@@ -2273,10 +2837,15 @@ class _FakeChatRepository implements ChatRepository {
 
 class _FakeBookingQuotationRepository implements BookingQuotationRepository {
   final requests = <SendBookingQuotationRequest>[];
+  final responses = <_QuotationResponseCall>[];
   Completer<void>? sendGate;
+  Completer<void>? responseGate;
   int failures = 0;
+  int responseFailures = 0;
   bool commitBeforeFailure = false;
   void Function(BookingQuotation quotation)? onSend;
+  bool commitBeforeResponseFailure = false;
+  void Function(BookingQuotation quotation)? onRespond;
 
   @override
   Future<BookingQuotation> send(SendBookingQuotationRequest request) async {
@@ -2307,7 +2876,50 @@ class _FakeBookingQuotationRepository implements BookingQuotationRepository {
     required String bookingId,
     required String quotationId,
     required QuotationResponseAction action,
-  }) => throw UnimplementedError();
+  }) async {
+    responses.add(
+      _QuotationResponseCall(
+        bookingId: bookingId,
+        quotationId: quotationId,
+        action: action,
+      ),
+    );
+    await responseGate?.future;
+    final accepted = action == QuotationResponseAction.accept;
+    final response = BookingQuotation(
+      quotationId: quotationId,
+      bookingId: bookingId,
+      messageId: _respondableMessageId,
+      revisionNumber: 1,
+      description: 'Air conditioner service',
+      totalAmount: 1300,
+      status: accepted
+          ? QuotationStatus.accepted
+          : QuotationStatus.revisionRequested,
+      respondedAt: DateTime(2026, 12, 24, 12),
+      acceptedAt: accepted ? DateTime(2026, 12, 24, 12) : null,
+      bookingStatus: accepted ? 'accepted' : 'awaiting_quote',
+    );
+    if (responseFailures > 0) {
+      responseFailures--;
+      if (commitBeforeResponseFailure) onRespond?.call(response);
+      throw const BookingQuotationFailure(BookingQuotationFailureKind.network);
+    }
+    onRespond?.call(response);
+    return response;
+  }
+}
+
+class _QuotationResponseCall {
+  const _QuotationResponseCall({
+    required this.bookingId,
+    required this.quotationId,
+    required this.action,
+  });
+
+  final String bookingId;
+  final String quotationId;
+  final QuotationResponseAction action;
 }
 
 class _FakeChatImagePicker implements ChatImagePicker {

@@ -16,6 +16,7 @@ import 'package:fixmatch/features/customer/booking_history/data/customer_booking
 import 'package:fixmatch/features/customer/booking_history/domain/customer_booking_history_models.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
+import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
 
 const _customerId = '98500000-0000-4000-8000-000000000001';
 const _pendingId = '98700000-0000-4000-8000-000000000001';
@@ -30,6 +31,77 @@ final _customer = User.fromJson({
 });
 
 void main() {
+  testWidgets('customer booking details show the accepted service cost only', (
+    tester,
+  ) async {
+    final acceptedQuotation = BookingQuotation(
+      quotationId: 'quotation-accepted',
+      revisionNumber: 2,
+      description: 'ล้างแอร์และล้างท่อน้ำทิ้ง',
+      totalAmount: 200,
+      status: QuotationStatus.accepted,
+      acceptedAt: DateTime(2026, 12, 28, 10, 12),
+    );
+    for (final status in [
+      CustomerBookingStatus.accepted,
+      CustomerBookingStatus.inProgress,
+      CustomerBookingStatus.completed,
+      CustomerBookingStatus.cancelled,
+    ]) {
+      await tester.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, status, acceptedQuotation: acceptedQuotation),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final costCard = find.byKey(const ValueKey('bookingServiceCostCard'));
+      expect(costCard, findsOneWidget, reason: status.name);
+      expect(
+        find.descendant(of: costCard, matching: find.text('฿200')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: costCard,
+          matching: find.text('ยืนยันราคาเมื่อ 28 ธ.ค. 2569 • 10:12 น.'),
+        ),
+        findsOneWidget,
+      );
+      if (status == CustomerBookingStatus.cancelled) {
+        expect(
+          find.descendant(of: costCard, matching: find.text('ราคาที่เคยตกลง')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: costCard, matching: find.text('ยกเลิกแล้ว')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: costCard, matching: find.text('ชำระแล้ว')),
+          findsNothing,
+        );
+      } else {
+        expect(
+          find.descendant(of: costCard, matching: find.text('ราคาที่ตกลง')),
+          findsOneWidget,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    await tester.pumpWidget(
+      _customerDetailApp(
+        _FakeHistoryRepository([
+          _booking(_pendingId, CustomerBookingStatus.quoteSent),
+        ]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bookingServiceCostCard')), findsNothing);
+  });
+
   testWidgets(
     'booking details show no image section for zero uploaded images',
     (tester) async {
@@ -1118,6 +1190,7 @@ CustomerBookingHistoryItem _booking(
   CustomerBookingStatus status, {
   String? cancellationReasonCode,
   String? rejectionReasonCode,
+  BookingQuotation? acceptedQuotation,
 }) => CustomerBookingHistoryItem(
   bookingId: id,
   technicianName: 'History Technician',
@@ -1135,6 +1208,7 @@ CustomerBookingHistoryItem _booking(
   completedAt: status == CustomerBookingStatus.completed
       ? DateTime.utc(2026, 12, 9, 11)
       : null,
+  acceptedQuotation: acceptedQuotation,
 );
 
 class _FakeHistoryRepository implements CustomerBookingHistoryRepository {

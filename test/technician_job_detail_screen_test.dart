@@ -17,6 +17,7 @@ import 'package:fixmatch/features/technician/presentation/screens/technician_job
 import 'package:fixmatch/features/technician/technician_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
+import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
 
 const _technicianId = '11111111-1111-4111-8111-111111111111';
 const _bookingId = '22222222-2222-4222-8222-222222222222';
@@ -31,6 +32,81 @@ final _technician = User.fromJson({
 });
 
 void main() {
+  testWidgets('technician detail shows the accepted service cost', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final quotation = BookingQuotation(
+      quotationId: 'quotation-accepted',
+      revisionNumber: 2,
+      description: 'ล้างแอร์และล้างท่อน้ำทิ้ง',
+      totalAmount: 200,
+      status: QuotationStatus.accepted,
+      acceptedAt: DateTime(2026, 12, 28, 10, 12),
+    );
+    final repository = _FakeRepository()
+      ..status = TechnicianJobStatus.accepted
+      ..detail = _detail(
+        status: TechnicianJobStatus.accepted,
+        acceptedQuotation: quotation,
+      );
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+
+    final acceptedCostCard = find.byKey(
+      const ValueKey('bookingServiceCostCard'),
+    );
+    expect(acceptedCostCard, findsOneWidget);
+    expect(
+      find.descendant(of: acceptedCostCard, matching: find.text('฿200')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: acceptedCostCard,
+        matching: find.text('ยืนยันราคาเมื่อ 28 ธ.ค. 2569 • 10:12 น.'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: acceptedCostCard, matching: find.text('ราคาที่ตกลง')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    final cancelledRepository = _FakeRepository()
+      ..status = TechnicianJobStatus.cancelled
+      ..detail = _detail(
+        status: TechnicianJobStatus.cancelled,
+        acceptedQuotation: quotation,
+      );
+    await tester.pumpWidget(_detailApp(cancelledRepository));
+    await tester.pumpAndSettle();
+    final cancelledCostCard = find.byKey(
+      const ValueKey('bookingServiceCostCard'),
+    );
+    expect(cancelledCostCard, findsOneWidget);
+    expect(
+      find.descendant(of: cancelledCostCard, matching: find.text('฿200')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: cancelledCostCard,
+        matching: find.text('ราคาที่เคยตกลง'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: cancelledCostCard, matching: find.text('ยกเลิกแล้ว')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: cancelledCostCard, matching: find.text('ชำระแล้ว')),
+      findsNothing,
+    );
+  });
+
   testWidgets('shows loading, retries error, and displays not-found state', (
     tester,
   ) async {
@@ -927,6 +1003,7 @@ TechnicianJobDetail _detail({
   String? rejectionReasonCode,
   TechnicianServiceArea? serviceArea,
   DateTime? scheduledAt,
+  BookingQuotation? acceptedQuotation,
 }) => TechnicianJobDetail(
   bookingId: _bookingId,
   serviceCategoryId: _categoryId,
@@ -937,6 +1014,7 @@ TechnicianJobDetail _detail({
   rejectionReasonCode: rejectionReasonCode,
   customerDisplayName: customerDisplayName,
   serviceArea: serviceArea,
+  acceptedQuotation: acceptedQuotation,
   address: includeAddress
       ? const TechnicianBookingAddress(
           label: 'Home',
@@ -987,6 +1065,7 @@ class _FakeRepository implements TechnicianJobRepository {
       rejectionReasonCode: transitionReason?.databaseValue,
       serviceArea: detail?.serviceArea,
       scheduledAt: detail?.scheduledAt,
+      acceptedQuotation: detail?.acceptedQuotation,
     );
   }
 

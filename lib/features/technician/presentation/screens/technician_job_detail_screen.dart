@@ -12,6 +12,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../../../../features/customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
+import '../../../quotation/presentation/booking_service_cost_card.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../domain/technician_job.dart';
 import '../../domain/technician_job_detail.dart';
@@ -510,6 +511,16 @@ class _JobDetailBody extends StatelessWidget {
                       ? (submitting ? null : onWithdraw)
                       : null,
                 ),
+                if (canDisplayBookingServiceCost(
+                  bookingStatus: status.databaseValue,
+                  quotation: job.acceptedQuotation,
+                )) ...[
+                  const SizedBox(height: 12),
+                  BookingServiceCostCard(
+                    bookingStatus: status.databaseValue,
+                    quotation: job.acceptedQuotation,
+                  ),
+                ],
                 if (_reasonMessage(job) case final reason?) ...[
                   const SizedBox(height: 12),
                   _ReasonCard(

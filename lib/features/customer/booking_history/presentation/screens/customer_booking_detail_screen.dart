@@ -16,6 +16,7 @@ import '../../application/customer_booking_history_providers.dart';
 import '../../data/customer_booking_images_repository.dart';
 import '../../domain/customer_booking_history_models.dart';
 import '../../../../phone/presentation/widgets/booking_phone_button.dart';
+import '../../../../quotation/presentation/booking_service_cost_card.dart';
 import '../customer_booking_presentation_helpers.dart';
 import '../widgets/customer_booking_status_badge.dart';
 
@@ -308,6 +309,16 @@ class _BookingDetails extends StatelessWidget {
                       ? 'ไม่มีรายละเอียดปัญหา'
                       : description,
                 ),
+                if (canDisplayBookingServiceCost(
+                  bookingStatus: booking.status.databaseValue,
+                  quotation: booking.acceptedQuotation,
+                )) ...[
+                  const SizedBox(height: 12),
+                  BookingServiceCostCard(
+                    bookingStatus: booking.status.databaseValue,
+                    quotation: booking.acceptedQuotation,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 _AppointmentCard(booking: booking),
                 if (reason != null) ...[
