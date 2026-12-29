@@ -1,5 +1,6 @@
 import 'technician_job.dart';
 import '../../quotation/domain/booking_quotation.dart';
+import '../../quotation/domain/booking_additional_cost.dart';
 
 enum TechnicianRejectionReason {
   unavailable('unavailable', 'Unavailable'),
@@ -92,6 +93,7 @@ class TechnicianJobDetail {
     this.customerDisplayName,
     this.serviceArea,
     this.acceptedQuotation,
+    this.additionalCostSummary = BookingAdditionalCostSummary.empty,
   });
 
   final String bookingId;
@@ -111,6 +113,7 @@ class TechnicianJobDetail {
   final String? customerDisplayName;
   final TechnicianServiceArea? serviceArea;
   final BookingQuotation? acceptedQuotation;
+  final BookingAdditionalCostSummary additionalCostSummary;
 
   factory TechnicianJobDetail.fromJson(Map<String, dynamic> json) {
     final addressJson = json['address'];
@@ -156,6 +159,7 @@ class TechnicianJobDetail {
           : BookingQuotation.fromAcceptedDetails(
               Map<String, dynamic>.from(acceptedQuotationJson as Map),
             ),
+      additionalCostSummary: BookingAdditionalCostSummary.fromRow(json),
     );
   }
 }

@@ -1,9 +1,11 @@
 import '../../quotation/domain/booking_quotation.dart';
+import '../../quotation/domain/booking_additional_cost.dart';
 
 enum ChatMessageType {
   text('text'),
   image('image'),
-  quotation('quotation');
+  quotation('quotation'),
+  additionalCost('additional_cost');
 
   const ChatMessageType(this.databaseValue);
   final String databaseValue;
@@ -12,6 +14,7 @@ enum ChatMessageType {
     'text' => text,
     'image' => image,
     'quotation' => quotation,
+    'additional_cost' => additionalCost,
     _ => throw FormatException('Unknown chat message type: $value'),
   };
 }
@@ -90,6 +93,7 @@ class ChatMessage {
     this.body,
     this.attachment,
     this.quotation,
+    this.additionalCost,
   });
 
   final String id;
@@ -101,6 +105,7 @@ class ChatMessage {
   final String? body;
   final ChatAttachment? attachment;
   final BookingQuotation? quotation;
+  final BookingAdditionalCost? additionalCost;
 
   factory ChatMessage.fromRoomRow(Object? value) {
     final row = _asMap(value, 'message');
@@ -118,6 +123,13 @@ class ChatMessage {
       throw const FormatException('Sent image attachment is missing.');
     }
     final rawQuotation = row['quotation'];
+    final rawAdditionalCost = row['additional_cost'];
+    if (rawQuotation != null && rawQuotation is! Map) {
+      throw const FormatException('Chat quotation fields are invalid.');
+    }
+    if (rawAdditionalCost != null && rawAdditionalCost is! Map) {
+      throw const FormatException('Chat additional cost fields are invalid.');
+    }
     return ChatMessage(
       id: _requiredString(row, 'message_id'),
       isMine: _requiredBool(row, 'is_mine'),
@@ -131,6 +143,12 @@ class ChatMessage {
           : ChatAttachment(objectPath: rawPath, contentType: rawContentType!),
       quotation: type == ChatMessageType.quotation && rawQuotation != null
           ? BookingQuotation.fromMap(_asMap(rawQuotation, 'quotation'))
+          : null,
+      additionalCost:
+          type == ChatMessageType.additionalCost && rawAdditionalCost != null
+          ? BookingAdditionalCost.fromMap(
+              _asMap(rawAdditionalCost, 'additional cost'),
+            )
           : null,
     );
   }
@@ -191,7 +209,10 @@ class ChatConversation {
       lastMessageType: rawType == null
           ? null
           : ChatMessageType.fromDatabase(rawType),
-      lastMessagePreview: _optionalString(row, 'last_message_preview'),
+      lastMessagePreview: lastMessageTypePreview(
+        rawType,
+        _optionalString(row, 'last_message_preview'),
+      ),
       lastMessageAt: _optionalDate(row, 'last_message_at'),
       unreadCount: unread.toInt(),
       otherReadState: ChatReadState.fromInboxRow(row),
@@ -214,6 +235,8 @@ class ChatRoom {
     required this.otherReadState,
     required this.pageSize,
     this.quotationStatuses = const [],
+    this.additionalCostStatuses = const [],
+    this.additionalCostSummary = BookingAdditionalCostSummary.empty,
   });
 
   final String bookingId;
@@ -229,6 +252,17 @@ class ChatRoom {
   final ChatReadState otherReadState;
   final int pageSize;
   final List<BookingQuotationStatusSnapshot> quotationStatuses;
+  final List<BookingAdditionalCostStatusSnapshot> additionalCostStatuses;
+  final BookingAdditionalCostSummary additionalCostSummary;
+
+  int? get originalAmount => additionalCostSummary.originalAmount;
+  int? get approvedAdditionalAmount =>
+      additionalCostSummary.approvedAdditionalAmount;
+  int? get totalAgreedAmount => additionalCostSummary.totalAgreedAmount;
+  List<BookingAdditionalCost> get approvedAdditionalCosts =>
+      additionalCostSummary.approvedAdditionalCosts;
+  BookingAdditionalCost? get pendingAdditionalCost =>
+      additionalCostSummary.pendingAdditionalCost;
 
   bool get hasConversation => conversationId != null;
   bool get mayHaveOlderMessages => messages.length >= pageSize;
@@ -250,6 +284,11 @@ class ChatRoom {
     final rawQuotationStatuses = row['quotation_statuses'] ?? const [];
     if (rawQuotationStatuses is! List) {
       throw const FormatException('Chat quotation statuses are invalid.');
+    }
+    final rawAdditionalCostStatuses =
+        row['additional_cost_statuses'] ?? const [];
+    if (rawAdditionalCostStatuses is! List) {
+      throw const FormatException('Chat additional cost statuses are invalid.');
     }
     final conversationId = _optionalString(row, 'conversation_id');
     if (conversationId == null && rawMessages.isNotEmpty) {
@@ -276,9 +315,18 @@ class ChatRoom {
       quotationStatuses: rawQuotationStatuses
           .map(BookingQuotationStatusSnapshot.fromRow)
           .toList(growable: false),
+      additionalCostStatuses: rawAdditionalCostStatuses
+          .map(BookingAdditionalCostStatusSnapshot.fromRow)
+          .toList(growable: false),
+      additionalCostSummary: BookingAdditionalCostSummary.fromRow(row),
     );
   }
 }
+
+String? lastMessageTypePreview(String? rawType, String? preview) =>
+    rawType == ChatMessageType.additionalCost.databaseValue
+    ? 'ใบเสนอราคาเพิ่มเติม'
+    : preview;
 
 class ChatImageReservation {
   const ChatImageReservation({

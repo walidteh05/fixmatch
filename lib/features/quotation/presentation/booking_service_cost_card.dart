@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_text_styles.dart';
 import '../../customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
+import '../domain/booking_additional_cost.dart';
 import '../domain/booking_quotation.dart';
 import 'expandable_quotation_description.dart';
 
@@ -33,11 +34,15 @@ class BookingServiceCostCard extends StatefulWidget {
   const BookingServiceCostCard({
     required this.bookingStatus,
     required this.quotation,
+    this.additionalCostSummary = BookingAdditionalCostSummary.empty,
+    this.onOfferAdditionalCost,
     super.key,
   });
 
   final String bookingStatus;
   final BookingQuotation? quotation;
+  final BookingAdditionalCostSummary additionalCostSummary;
+  final VoidCallback? onOfferAdditionalCost;
 
   @override
   State<BookingServiceCostCard> createState() => _BookingServiceCostCardState();
@@ -60,6 +65,13 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
     final cancelled = widget.bookingStatus == 'cancelled';
     final statusColor = cancelled ? AppColors.textSecondary : AppColors.success;
     final formatterDescription = accepted.description.trim();
+    final canOfferAdditionalCost =
+        widget.onOfferAdditionalCost != null &&
+        canOfferBookingAdditionalCost(
+          bookingStatus: widget.bookingStatus,
+          canSend: true,
+          summary: widget.additionalCostSummary,
+        );
 
     return Container(
       key: const ValueKey('bookingServiceCostCard'),
@@ -204,6 +216,26 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
               softWrap: true,
               style: AppTextStyles.bodySmall.copyWith(
                 color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if (canOfferAdditionalCost) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const ValueKey('bookingServiceCostOfferAdditional'),
+                onPressed: widget.onOfferAdditionalCost,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.brand,
+                  side: const BorderSide(color: AppColors.brand),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('เสนอค่าใช้จ่ายเพิ่มเติม'),
               ),
             ),
           ],

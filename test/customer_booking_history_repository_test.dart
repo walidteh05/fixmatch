@@ -131,6 +131,61 @@ void main() {
     });
 
     test(
+      'loads additional cost summary with the existing detail RPC only',
+      () async {
+        final paths = <String>[];
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-key',
+          httpClient: MockClient((request) async {
+            paths.add(request.url.path);
+            if (request.url.path.endsWith('/get_booking_details')) {
+              return _jsonResponse(request, {
+                'booking_id': _bookingId,
+                'accepted_quotation': null,
+                'original_amount': 500,
+                'approved_additional_amount': 300,
+                'total_agreed_amount': 800,
+                'approved_additional_costs': [
+                  {
+                    'additional_cost_id': 'cost-1',
+                    'sequence_number': 1,
+                    'description': 'Replace the valve',
+                    'amount': 300,
+                    'total_before': 500,
+                    'total_after': 800,
+                    'status': 'approved',
+                    'created_at': '2026-12-08T10:00:00Z',
+                    'responded_at': '2026-12-08T10:05:00Z',
+                  },
+                ],
+                'pending_additional_cost': null,
+              });
+            }
+            return _jsonResponse(request, [_row(status: 'accepted')]);
+          }),
+        );
+        addTearDown(client.dispose);
+
+        final booking = await SupabaseCustomerBookingHistoryRepository(client)
+            .loadBooking(bookingId: _bookingId);
+
+        expect(booking?.acceptedQuotation, isNull);
+        expect(booking?.additionalCostSummary.originalAmount, 500);
+        expect(booking?.additionalCostSummary.approvedAdditionalAmount, 300);
+        expect(booking?.additionalCostSummary.totalAgreedAmount, 800);
+        expect(
+          booking?.additionalCostSummary.approvedAdditionalCosts,
+          hasLength(1),
+        );
+        expect(paths, [
+          '/rest/v1/rpc/get_customer_booking_history',
+          '/rest/v1/rpc/get_booking_details',
+        ]);
+      },
+    );
+
+    test(
       'rejects an unknown backend status instead of silently mislabeling it',
       () async {
         final client = SupabaseClient(

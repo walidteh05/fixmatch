@@ -113,6 +113,31 @@ void main() {
       expect(jsonDecode(requests.single.body), {'p_booking_id': _bookingId});
     });
 
+    test('parses additional cost totals from the same detail RPC', () async {
+      final requests = <http.Request>[];
+      final client = _client((request) async {
+        requests.add(request);
+        return _response(request, {
+          ..._detailJson(),
+          'original_amount': 500,
+          'approved_additional_amount': 300,
+          'total_agreed_amount': 800,
+          'approved_additional_costs': const [],
+          'pending_additional_cost': null,
+        });
+      });
+      addTearDown(client.dispose);
+
+      final detail = await _repository(client)
+          .loadDetail(bookingId: _bookingId);
+
+      expect(detail?.additionalCostSummary.originalAmount, 500);
+      expect(detail?.additionalCostSummary.approvedAdditionalAmount, 300);
+      expect(detail?.additionalCostSummary.totalAgreedAmount, 800);
+      expect(requests, hasLength(1));
+      expect(requests.single.url.path, '/rest/v1/rpc/get_booking_details');
+    });
+
     test(
       'preserves 42501 for an unavailable or inaccessible booking',
       () async {

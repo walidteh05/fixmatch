@@ -19,8 +19,13 @@ import '../../data/chat_realtime_service.dart';
 import '../../domain/chat_models.dart';
 import '../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../../../quotation/application/booking_quotation_providers.dart';
+import '../../../quotation/application/booking_additional_cost_providers.dart';
+import '../../../quotation/data/booking_additional_cost_repository.dart';
+import '../../../quotation/domain/booking_additional_cost.dart';
 import '../../../quotation/data/booking_quotation_repository.dart';
 import '../../../quotation/domain/booking_quotation.dart';
+import '../../../quotation/presentation/additional_cost_bottom_sheet.dart';
+import '../../../quotation/presentation/booking_additional_cost_card.dart';
 import '../../../quotation/presentation/booking_quotation_card.dart';
 import '../../../quotation/presentation/quotation_bottom_sheet.dart';
 import '../../../technician/technician_providers.dart';
@@ -33,6 +38,7 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
     required this.role,
     required this.onOpenBooking,
     this.openQuotationOnLoad = false,
+    this.openAdditionalCostOnLoad = false,
     super.key,
   });
 
@@ -40,6 +46,7 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
   final ChatRoomRole role;
   final ValueChanged<String> onOpenBooking;
   final bool openQuotationOnLoad;
+  final bool openAdditionalCostOnLoad;
 
   @override
   ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -67,10 +74,14 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   final _composerController = TextEditingController();
   final _quotationCanSubmit = ValueNotifier<bool>(false);
   final _quotationRetryPending = ValueNotifier<bool>(false);
+  final _additionalCostCanSubmit = ValueNotifier<bool>(false);
+  final _additionalCostRetryPending = ValueNotifier<bool>(false);
+  final _additionalCostCurrentTotal = ValueNotifier<int?>(null);
   final _olderMessages = <ChatMessage>[];
   final _localMessages = <String, _LocalMessage>{};
   final _messageKeys = <String, GlobalKey>{};
   final _expandedQuotationMessageIds = <String>{};
+  final _expandedAdditionalCostMessageIds = <String>{};
   final _observedMessageIdsByClientId = <String, String>{};
   ChatRealtimeSubscription? _realtimeSubscription;
   ChatRealtimeSubscription? _bookingStatusSubscription;
@@ -105,11 +116,18 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   PreparedChatImage? _imagePreview;
   SendBookingQuotationRequest? _quotationRetryRequest;
   ChatMessage? _quotationOptimisticMessage;
+  ChatMessage? _additionalCostOptimisticMessage;
   bool _quotationSending = false;
   bool _quotationBackendDenied = false;
   bool _quotationResponseDialogOpen = false;
   bool _quotationResponseInFlight = false;
   String? _respondingQuotationId;
+  SendBookingAdditionalCostRequest? _additionalCostRetryRequest;
+  ChatRoom? _pendingAdditionalCostRoom;
+  bool _additionalCostAvailabilityScheduled = false;
+  bool _additionalCostSheetOpen = false;
+  bool _didHandleAdditionalCostRouteIntent = false;
+  bool _additionalCostSending = false;
 
   @override
   void initState() {
@@ -136,6 +154,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     _composerController.dispose();
     _quotationCanSubmit.dispose();
     _quotationRetryPending.dispose();
+    _additionalCostCanSubmit.dispose();
+    _additionalCostRetryPending.dispose();
+    _additionalCostCurrentTotal.dispose();
     super.dispose();
   }
 
@@ -340,7 +361,227 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     }
     final room = _roomOverride ?? next;
     _scheduleQuotationAvailability(room);
+    _scheduleAdditionalCostAvailability(room);
     return room;
+  }
+
+  bool _additionalCostAllowedFor(ChatRoom? room) =>
+      widget.role == ChatRoomRole.technician &&
+      room != null &&
+      room.hasConversation &&
+      canOfferBookingAdditionalCost(
+        bookingStatus: room.bookingStatus,
+        canSend: room.canSend,
+        summary: room.additionalCostSummary,
+      );
+
+  void _scheduleAdditionalCostAvailability(ChatRoom? room) {
+    _pendingAdditionalCostRoom = room;
+    if (_additionalCostAvailabilityScheduled) return;
+    _additionalCostAvailabilityScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _additionalCostAvailabilityScheduled = false;
+      if (!mounted) return;
+      _applyAdditionalCostAvailability(_pendingAdditionalCostRoom);
+    });
+  }
+
+  void _applyAdditionalCostAvailability(ChatRoom? room) {
+    _additionalCostCurrentTotal.value = room?.totalAgreedAmount;
+    _additionalCostCanSubmit.value = _additionalCostAllowedFor(room);
+  }
+
+  void _maybeOpenAdditionalCostSheet(ChatRoom? room) {
+    if (!widget.openAdditionalCostOnLoad ||
+        _didHandleAdditionalCostRouteIntent ||
+        room == null) {
+      return;
+    }
+    _didHandleAdditionalCostRouteIntent = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_revalidateAndOpenAdditionalCostSheet());
+    });
+  }
+
+  Future<void> _revalidateAndOpenAdditionalCostSheet() async {
+    try {
+      final freshRoom = await ref
+          .read(chatRepositoryProvider)
+          .loadRoom(bookingId: widget.bookingId);
+      if (!mounted) return;
+      setState(() {
+        _roomOverride = freshRoom;
+        _hasOlder = freshRoom.mayHaveOlderMessages;
+      });
+      _applyAdditionalCostAvailability(freshRoom);
+      if (_additionalCostAllowedFor(freshRoom)) {
+        await _openAdditionalCostSheet();
+      } else {
+        _showAdditionalCostError(
+          'สถานะงานหรือยอดที่ตกลงเปลี่ยนแล้ว ไม่สามารถเสนอค่าใช้จ่ายเพิ่มเติมได้',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showAdditionalCostError(
+          'โหลดข้อมูลงานล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง',
+        );
+      }
+    }
+  }
+
+  Future<void> _openAdditionalCostSheet() async {
+    if (_additionalCostSheetOpen ||
+        !_additionalCostCanSubmit.value ||
+        !mounted) {
+      return;
+    }
+    _additionalCostSheetOpen = true;
+    try {
+      final sent = await showBookingAdditionalCostSheet(
+        context,
+        canSubmit: _additionalCostCanSubmit,
+        retryPending: _additionalCostRetryPending,
+        currentTotal: _additionalCostCurrentTotal,
+        onSubmit: _submitAdditionalCost,
+      );
+      if (sent == true && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('ส่งใบเสนอราคาเพิ่มเติมแล้ว')),
+          );
+      }
+    } finally {
+      _additionalCostSheetOpen = false;
+    }
+  }
+
+  Future<bool> _submitAdditionalCost(BookingAdditionalCostDraft draft) async {
+    if (_additionalCostSending) return false;
+    _additionalCostSending = true;
+    try {
+      final freshRoom = await ref
+          .read(chatRepositoryProvider)
+          .loadRoom(bookingId: widget.bookingId);
+      if (!mounted) return false;
+      setState(() => _roomOverride = freshRoom);
+      _applyAdditionalCostAvailability(freshRoom);
+
+      final pendingRetry = _additionalCostRetryRequest;
+      final isSamePendingRetry =
+          _additionalCostRetryPending.value &&
+          pendingRetry != null &&
+          pendingRetry.bookingId == widget.bookingId &&
+          pendingRetry.draft.description == draft.description &&
+          pendingRetry.draft.amount == draft.amount &&
+          freshRoom.hasConversation &&
+          freshRoom.originalAmount != null &&
+          freshRoom.totalAgreedAmount != null &&
+          freshRoom.canSend &&
+          (freshRoom.bookingStatus == 'accepted' ||
+              freshRoom.bookingStatus == 'in_progress');
+      if (!_additionalCostAllowedFor(freshRoom) && !isSamePendingRetry) {
+        _additionalCostRetryRequest = null;
+        _additionalCostRetryPending.value = false;
+        _showAdditionalCostError(
+          'สถานะงานหรือยอดที่ตกลงเปลี่ยนแล้ว ไม่สามารถส่งรายการนี้ได้',
+        );
+        return false;
+      }
+
+      final existing = _additionalCostRetryRequest;
+      final request = isSamePendingRetry && existing != null
+          ? existing
+          : SendBookingAdditionalCostRequest(
+              bookingId: widget.bookingId,
+              clientMessageId: _newClientMessageId(),
+              draft: BookingAdditionalCostDraft(
+                description: draft.description,
+                amount: draft.amount,
+                currentAgreedTotal: freshRoom.totalAgreedAmount,
+              ),
+            );
+      _additionalCostRetryRequest = request;
+      _additionalCostRetryPending.value = false;
+      final cost = await ref
+          .read(bookingAdditionalCostRepositoryProvider)
+          .send(request);
+      _additionalCostRetryRequest = null;
+      _additionalCostRetryPending.value = false;
+      if (!mounted) return true;
+
+      final messageId = cost.messageId;
+      if (messageId != null) {
+        _additionalCostOptimisticMessage = ChatMessage(
+          id: messageId,
+          conversationId: freshRoom.conversationId,
+          isMine: true,
+          type: ChatMessageType.additionalCost,
+          deliveryStatus: ChatDeliveryStatus.sent,
+          sentAt: cost.createdAt,
+          additionalCost: cost,
+        );
+      }
+      setState(() {});
+      _invalidateQuotationViews();
+      await _refreshRoom(silent: true);
+      return true;
+    } on BookingAdditionalCostFailure catch (failure) {
+      switch (failure.kind) {
+        case BookingAdditionalCostFailureKind.network:
+        case BookingAdditionalCostFailureKind.unknown:
+          _additionalCostRetryPending.value = true;
+          _showAdditionalCostError(
+            'ยังยืนยันผลการส่งไม่ได้ แตะลองอีกครั้งเพื่อใช้คำขอเดิม',
+          );
+          break;
+        case BookingAdditionalCostFailureKind.permissionOrStale:
+          _additionalCostRetryRequest = null;
+          _additionalCostRetryPending.value = false;
+          if (mounted) await _refreshRoom(silent: true);
+          _showAdditionalCostError(
+            'สถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด',
+          );
+          break;
+        case BookingAdditionalCostFailureKind.conflict:
+          _additionalCostRetryRequest = null;
+          _additionalCostRetryPending.value = false;
+          if (mounted) await _refreshRoom(silent: true);
+          _showAdditionalCostError(
+            'มีรายการค่าใช้จ่ายเพิ่มเติมที่รอพิจารณาอยู่แล้ว',
+          );
+          break;
+        case BookingAdditionalCostFailureKind.invalidInput:
+          _additionalCostRetryRequest = null;
+          _additionalCostRetryPending.value = false;
+          _showAdditionalCostError(
+            'กรุณาตรวจสอบรายละเอียดและจำนวนเงินอีกครั้ง',
+          );
+          break;
+      }
+      return false;
+    } on ArgumentError {
+      _additionalCostRetryRequest = null;
+      _additionalCostRetryPending.value = false;
+      _showAdditionalCostError('ยอดรวมหลังเพิ่มรายการต้องไม่เกิน 999,999 บาท');
+      return false;
+    } catch (_) {
+      _additionalCostRetryPending.value = _additionalCostRetryRequest != null;
+      _showAdditionalCostError(
+        'ยังยืนยันผลการส่งไม่ได้ แตะลองอีกครั้งเพื่อใช้คำขอเดิม',
+      );
+      return false;
+    } finally {
+      _additionalCostSending = false;
+    }
+  }
+
+  void _showAdditionalCostError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool _quotationAllowedFor(ChatRoom? room) =>
@@ -521,6 +762,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
             otherReadState: current.otherReadState,
             pageSize: current.pageSize,
             quotationStatuses: current.quotationStatuses,
+            additionalCostStatuses: current.additionalCostStatuses,
+            additionalCostSummary: current.additionalCostSummary,
           );
     _quotationOptimisticMessage = message;
     _roomOverride = next;
@@ -830,6 +1073,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       otherReadState: current.otherReadState,
       pageSize: current.pageSize,
       quotationStatuses: statuses,
+      additionalCostStatuses: current.additionalCostStatuses,
+      additionalCostSummary: current.additionalCostSummary,
     );
     setState(() {});
   }
@@ -851,6 +1096,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                       optimistic.quotation?.quotationId),
         )) {
       _quotationOptimisticMessage = null;
+    }
+    final additionalCostOptimistic = _additionalCostOptimisticMessage;
+    if (additionalCostOptimistic != null &&
+        messages.any((message) => message.id == additionalCostOptimistic.id)) {
+      _additionalCostOptimisticMessage = null;
     }
     if (messages.isEmpty || _localMessages.isEmpty) return;
     final confirmed = _localMessages.entries
@@ -892,6 +1142,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
               optimistic.quotation?.quotationId,
         )) {
       unique[optimistic.id] = optimistic;
+    }
+    final additionalCostOptimistic = _additionalCostOptimisticMessage;
+    if (additionalCostOptimistic != null &&
+        !unique.containsKey(additionalCostOptimistic.id)) {
+      unique[additionalCostOptimistic.id] = additionalCostOptimistic;
     }
     final messages = unique.values.toList();
     messages.sort((a, b) {
@@ -1013,6 +1268,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
           continue;
         }
         _applyQuotationAvailability(room);
+        _applyAdditionalCostAvailability(room);
         setState(() {
           _roomOverride = room;
           _hasOlder = room.mayHaveOlderMessages;
@@ -1472,6 +1728,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     final room = _resolveRoom(roomValue);
     if (room != null) _ensureRealtimeSubscription(room);
     _maybeOpenQuotationSheet(room);
+    _maybeOpenAdditionalCostSheet(room);
     final name = room?.counterpartDisplayName?.trim();
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -1505,6 +1762,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                 onTap: () => widget.onOpenBooking(room.bookingId),
                 canOfferQuotation: _quotationAllowedFor(room),
                 onOfferQuotation: _openQuotationSheet,
+                canOfferAdditionalCost: _additionalCostAllowedFor(room),
+                onOfferAdditionalCost: _openAdditionalCostSheet,
               ),
             Expanded(
               child: room == null
@@ -1598,6 +1857,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                                   )
                                   .firstOrNull
                                   ?.status;
+                        final additionalCostStatus =
+                            message.additionalCost == null
+                            ? null
+                            : room.additionalCostStatuses
+                                  .where(
+                                    (item) =>
+                                        item.additionalCostId ==
+                                        message
+                                            .additionalCost!
+                                            .additionalCostId,
+                                  )
+                                  .firstOrNull
+                                  ?.status;
                         final messageKey = _messageKeys.putIfAbsent(
                           message.id,
                           GlobalKey.new,
@@ -1613,12 +1885,28 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                             messageId: message.id,
                             quotationExpanded: _expandedQuotationMessageIds
                                 .contains(message.id),
+                            additionalCostStatus: additionalCostStatus,
+                            additionalCostExpanded:
+                                _expandedAdditionalCostMessageIds.contains(
+                                  message.id,
+                                ),
                             onToggleQuotationDescription: () {
                               setState(() {
                                 if (!_expandedQuotationMessageIds.add(
                                   message.id,
                                 )) {
                                   _expandedQuotationMessageIds.remove(
+                                    message.id,
+                                  );
+                                }
+                              });
+                            },
+                            onToggleAdditionalCostDescription: () {
+                              setState(() {
+                                if (!_expandedAdditionalCostMessageIds.add(
+                                  message.id,
+                                )) {
+                                  _expandedAdditionalCostMessageIds.remove(
                                     message.id,
                                   );
                                 }
@@ -1883,12 +2171,16 @@ class _BookingSummary extends StatelessWidget {
     required this.onTap,
     required this.canOfferQuotation,
     required this.onOfferQuotation,
+    required this.canOfferAdditionalCost,
+    required this.onOfferAdditionalCost,
   });
   final ChatRoom room;
   final bool isTechnicianViewer;
   final VoidCallback onTap;
   final bool canOfferQuotation;
   final VoidCallback onOfferQuotation;
+  final bool canOfferAdditionalCost;
+  final VoidCallback onOfferAdditionalCost;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -1965,6 +2257,33 @@ class _BookingSummary extends StatelessWidget {
                     icon: const Icon(Icons.receipt_long_outlined, size: 19),
                     label: const Text(
                       'เสนอราคา',
+                      maxLines: 1,
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                )
+              else if (canOfferAdditionalCost)
+                Flexible(
+                  flex: 0,
+                  child: FilledButton.icon(
+                    key: const ValueKey('chatRoomOfferAdditionalCost'),
+                    onPressed: onOfferAdditionalCost,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.brand,
+                      foregroundColor: AppColors.surface,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      minimumSize: const Size(0, 42),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_card_rounded, size: 19),
+                    label: const Text(
+                      'เสนอราคาเพิ่ม',
                       maxLines: 1,
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
@@ -2083,7 +2402,10 @@ class _MessageBubble extends StatelessWidget {
     required this.quotationStatus,
     required this.messageId,
     required this.quotationExpanded,
+    required this.additionalCostStatus,
+    required this.additionalCostExpanded,
     required this.onToggleQuotationDescription,
+    required this.onToggleAdditionalCostDescription,
     required this.isTechnicianViewer,
     required this.showCustomerActions,
     required this.quotationActionsBusy,
@@ -2099,7 +2421,10 @@ class _MessageBubble extends StatelessWidget {
   final QuotationStatus? quotationStatus;
   final String messageId;
   final bool quotationExpanded;
+  final BookingAdditionalCostStatus? additionalCostStatus;
+  final bool additionalCostExpanded;
   final VoidCallback onToggleQuotationDescription;
+  final VoidCallback onToggleAdditionalCostDescription;
   final bool isTechnicianViewer;
   final bool showCustomerActions;
   final bool quotationActionsBusy;
@@ -2160,6 +2485,16 @@ class _MessageBubble extends StatelessWidget {
         actionsBusy: quotationActionsBusy,
         onAccept: onAcceptQuotation,
         onRequestRevision: onRequestQuotationRevision,
+      );
+    } else if (message.type == ChatMessageType.additionalCost &&
+        message.additionalCost != null) {
+      messageContent = BookingAdditionalCostCard(
+        additionalCost: message.additionalCost!,
+        isTechnicianViewer: isTechnicianViewer,
+        messageId: messageId,
+        expanded: additionalCostExpanded,
+        onToggleExpanded: onToggleAdditionalCostDescription,
+        statusOverride: additionalCostStatus,
       );
     } else {
       messageContent = Container(

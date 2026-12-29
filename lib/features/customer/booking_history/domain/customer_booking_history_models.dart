@@ -1,4 +1,5 @@
 import '../../../quotation/domain/booking_quotation.dart';
+import '../../../quotation/domain/booking_additional_cost.dart';
 
 enum CustomerBookingStatus {
   pending('pending', 'รอช่างตอบกลับ'),
@@ -60,6 +61,7 @@ class CustomerBookingHistoryItem {
     this.completedAt,
     this.statusUpdatedAt,
     this.acceptedQuotation,
+    this.additionalCostSummary = BookingAdditionalCostSummary.empty,
   });
 
   final String bookingId;
@@ -81,6 +83,7 @@ class CustomerBookingHistoryItem {
   final DateTime? statusUpdatedAt;
   final DateTime createdAt;
   final BookingQuotation? acceptedQuotation;
+  final BookingAdditionalCostSummary additionalCostSummary;
 
   CustomerBookingHistoryItem withAcceptedQuotation(
     BookingQuotation? quotation,
@@ -104,6 +107,33 @@ class CustomerBookingHistoryItem {
     completedAt: completedAt,
     statusUpdatedAt: statusUpdatedAt,
     acceptedQuotation: quotation,
+    additionalCostSummary: additionalCostSummary,
+  );
+
+  CustomerBookingHistoryItem withBookingDetails({
+    BookingQuotation? acceptedQuotation,
+    BookingAdditionalCostSummary? additionalCostSummary,
+  }) => CustomerBookingHistoryItem(
+    bookingId: bookingId,
+    technicianName: technicianName,
+    serviceCategoryId: serviceCategoryId,
+    serviceCategoryName: serviceCategoryName,
+    scheduledAt: scheduledAt,
+    problemDescription: problemDescription,
+    status: status,
+    createdAt: createdAt,
+    rejectionReasonCode: rejectionReasonCode,
+    rejectionReasonDetail: rejectionReasonDetail,
+    cancellationReasonCode: cancellationReasonCode,
+    cancellationReasonDetail: cancellationReasonDetail,
+    acceptedAt: acceptedAt,
+    rejectedAt: rejectedAt,
+    cancelledAt: cancelledAt,
+    startedAt: startedAt,
+    completedAt: completedAt,
+    statusUpdatedAt: statusUpdatedAt,
+    acceptedQuotation: acceptedQuotation,
+    additionalCostSummary: additionalCostSummary ?? this.additionalCostSummary,
   );
 
   bool get isUpcomingOrActive => status.isUpcomingOrActive;

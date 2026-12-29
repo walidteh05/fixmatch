@@ -18,6 +18,7 @@ import 'package:fixmatch/features/technician/technician_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
 import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
+import 'package:fixmatch/features/quotation/domain/booking_additional_cost.dart';
 
 const _technicianId = '11111111-1111-4111-8111-111111111111';
 const _bookingId = '22222222-2222-4222-8222-222222222222';
@@ -304,6 +305,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('chat:$_bookingId'), findsOneWidget);
     expect(quotationIntents.last, isTrue);
+  });
+
+  testWidgets('additional cost card shortcut opens its Booking Chat Room', (
+    tester,
+  ) async {
+    _setTallViewport(tester);
+    final intents = <Object?>[];
+    final quotation = BookingQuotation(
+      quotationId: 'accepted-quotation',
+      revisionNumber: 1,
+      description: 'Repair service',
+      totalAmount: 500,
+      status: QuotationStatus.accepted,
+      acceptedAt: DateTime.utc(2026, 12, 20),
+    );
+    final detailRepository = _FakeRepository()
+      ..status = TechnicianJobStatus.accepted
+      ..detail = _detail(
+        status: TechnicianJobStatus.accepted,
+        acceptedQuotation: quotation,
+        additionalCostSummary: const BookingAdditionalCostSummary(
+          originalAmount: 500,
+          approvedAdditionalAmount: 0,
+          totalAgreedAmount: 500,
+        ),
+      );
+    final router = GoRouter(
+      initialLocation: '/technician/jobs/$_bookingId',
+      routes: [
+        GoRoute(
+          path: '/technician/jobs/:bookingId',
+          name: AppRoute.technicianJobDetail,
+          builder: (context, state) => TechnicianJobDetailScreen(
+            bookingId: state.pathParameters['bookingId']!,
+          ),
+        ),
+        GoRoute(
+          path: '/technician/chat/:bookingId',
+          name: AppRoute.technicianChatRoom,
+          builder: (context, state) {
+            intents.add(state.extra);
+            return Scaffold(
+              body: Text('chat:${state.pathParameters['bookingId']}'),
+            );
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_technician),
+          technicianJobRepositoryProvider.overrideWithValue(detailRepository),
+          customerBookingImagesRepositoryProvider.overrideWithValue(
+            CustomerBookingImagesRepository(_FakeImagesDataSource(count: 0)),
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(
+      const ValueKey('bookingServiceCostOfferAdditional'),
+    );
+    await tester.ensureVisible(button);
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('chat:$_bookingId'), findsOneWidget);
+    expect(intents, [ChatRoomEntryIntent.additionalCost]);
   });
 
   testWidgets('accept confirms and sends only awaiting_quote', (tester) async {
@@ -1004,6 +1079,8 @@ TechnicianJobDetail _detail({
   TechnicianServiceArea? serviceArea,
   DateTime? scheduledAt,
   BookingQuotation? acceptedQuotation,
+  BookingAdditionalCostSummary additionalCostSummary =
+      BookingAdditionalCostSummary.empty,
 }) => TechnicianJobDetail(
   bookingId: _bookingId,
   serviceCategoryId: _categoryId,
@@ -1015,6 +1092,7 @@ TechnicianJobDetail _detail({
   customerDisplayName: customerDisplayName,
   serviceArea: serviceArea,
   acceptedQuotation: acceptedQuotation,
+  additionalCostSummary: additionalCostSummary,
   address: includeAddress
       ? const TechnicianBookingAddress(
           label: 'Home',
@@ -1066,6 +1144,8 @@ class _FakeRepository implements TechnicianJobRepository {
       serviceArea: detail?.serviceArea,
       scheduledAt: detail?.scheduledAt,
       acceptedQuotation: detail?.acceptedQuotation,
+      additionalCostSummary:
+          detail?.additionalCostSummary ?? BookingAdditionalCostSummary.empty,
     );
   }
 

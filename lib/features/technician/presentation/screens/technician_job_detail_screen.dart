@@ -142,16 +142,22 @@ class _TechnicianJobDetailScreenState
     ),
     onOpenChat: _openChatRoom,
     onOpenQuotation: () => _openChatRoom(openQuotation: true),
+    onOpenAdditionalCost: () => _openChatRoom(openAdditionalCost: true),
   );
 
-  Future<void> _openChatRoom({bool openQuotation = false}) async {
+  Future<void> _openChatRoom({
+    bool openQuotation = false,
+    bool openAdditionalCost = false,
+  }) async {
     if (_openingChat || !mounted) return;
     _openingChat = true;
     try {
       await context.pushNamed(
         AppRoute.technicianChatRoom,
         pathParameters: {'bookingId': widget.bookingId},
-        extra: openQuotation,
+        extra: openAdditionalCost
+            ? ChatRoomEntryIntent.additionalCost
+            : openQuotation,
       );
     } finally {
       _openingChat = false;
@@ -447,6 +453,7 @@ class _JobDetailBody extends StatelessWidget {
     required this.onComplete,
     required this.onOpenChat,
     required this.onOpenQuotation,
+    required this.onOpenAdditionalCost,
   });
 
   final TechnicianJobDetail job;
@@ -460,6 +467,7 @@ class _JobDetailBody extends StatelessWidget {
   final VoidCallback onComplete;
   final VoidCallback onOpenChat;
   final VoidCallback onOpenQuotation;
+  final VoidCallback onOpenAdditionalCost;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -519,6 +527,12 @@ class _JobDetailBody extends StatelessWidget {
                   BookingServiceCostCard(
                     bookingStatus: status.databaseValue,
                     quotation: job.acceptedQuotation,
+                    additionalCostSummary: job.additionalCostSummary,
+                    onOfferAdditionalCost:
+                        status == TechnicianJobStatus.accepted ||
+                            status == TechnicianJobStatus.inProgress
+                        ? onOpenAdditionalCost
+                        : null,
                   ),
                 ],
                 if (_reasonMessage(job) case final reason?) ...[

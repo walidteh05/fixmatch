@@ -33,3 +33,5 @@ class AppRoute {
       'customerBookingConfirmation';
   static const String customerBookingReview = 'customerBookingReview';
 }
+
+enum ChatRoomEntryIntent { additionalCost }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
+import 'package:fixmatch/features/quotation/domain/booking_additional_cost.dart';
 import 'package:fixmatch/features/quotation/presentation/booking_service_cost_card.dart';
 
 void main() {
@@ -130,6 +131,60 @@ void main() {
     expect(find.text('฿999,999'), findsOneWidget);
     expect(find.text('ยืนยันราคาแล้ว'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('additional cost action requires eligible details and summary', (
+    tester,
+  ) async {
+    const summary = BookingAdditionalCostSummary(
+      originalAmount: 500,
+      approvedAdditionalAmount: 0,
+      totalAgreedAmount: 500,
+    );
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              BookingServiceCostCard(
+                bookingStatus: 'accepted',
+                quotation: _quotation(amount: 500),
+                additionalCostSummary: summary,
+                onOfferAdditionalCost: () => taps++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final action = find.byKey(
+      const ValueKey('bookingServiceCostOfferAdditional'),
+    );
+    expect(action, findsOneWidget);
+    await tester.tap(action);
+    expect(taps, 1);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              BookingServiceCostCard(
+                bookingStatus: 'completed',
+                quotation: _quotation(amount: 500),
+                additionalCostSummary: summary,
+                onOfferAdditionalCost: () => taps++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.byKey(const ValueKey('bookingServiceCostOfferAdditional')),
+      findsNothing,
+    );
   });
 }
 

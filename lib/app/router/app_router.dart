@@ -543,6 +543,8 @@ GoRouter createAppRouter({
           bookingId: state.pathParameters['bookingId']!,
           role: ChatRoomRole.technician,
           openQuotationOnLoad: state.extra == true,
+          openAdditionalCostOnLoad:
+              state.extra == ChatRoomEntryIntent.additionalCost,
           onOpenBooking: (bookingId) => context.pushNamed(
             AppRoute.technicianJobDetail,
             pathParameters: {'bookingId': bookingId},
