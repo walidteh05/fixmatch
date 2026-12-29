@@ -29,24 +29,15 @@ Use test accounts and hide real names, addresses, phone numbers and chat content
 
 ## From request to repair
 
-```mermaid
-flowchart TD
-    A["Customer requests a repair"] --> B["Technician reviews the request"]
-    B -->|Decline| C["Request declined"]
-    B -->|Accept| D["Technician sends a quote"]
-    D --> E["Customer confirms the price"]
-    E --> F["Technician starts work"]
-    F -->|No extra cost| G["Technician completes the repair"]
-    F -->|Extra cost proposed| H{"Customer decision"}
-    H -->|Approve| I["Continue with approved changes"]
-    H -->|Decline| J["Keep original scope"]
-    I --> G
-    J --> G
-    classDef main fill:#0B315B,stroke:#459EFF,color:#FFFFFF
-    classDef decision fill:#063B49,stroke:#32D4E6,color:#FFFFFF
-    class A,D,F,G main
-    class E,H decision
-```
+<img src="docs/images/booking-flow.png" width="100%" alt="Customer requests a repair, technician sends a quote, customer confirms, technician performs and completes the repair.">
+
+<details>
+<summary><strong>Request decisions &amp; extra costs</strong></summary>
+
+- **Before quoting** · The technician can ask questions in chat, accept the request or decline it.
+- **During repair** · The customer can approve or decline an extra charge. The technician can withdraw a pending proposal.
+
+</details>
 
 ## Inside FixMatch
 
