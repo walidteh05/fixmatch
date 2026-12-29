@@ -10,6 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../chat/application/chat_providers.dart';
+import '../../../chat/data/chat_realtime_service.dart';
 import '../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../../../../features/customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
 import '../../../quotation/presentation/booking_service_cost_card.dart';
@@ -33,12 +35,67 @@ class TechnicianJobDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _TechnicianJobDetailScreenState
-    extends ConsumerState<TechnicianJobDetailScreen> {
+    extends ConsumerState<TechnicianJobDetailScreen>
+    with WidgetsBindingObserver {
   bool _submitting = false;
   bool _openingChat = false;
   bool _dialogOpen = false;
   TechnicianJobStatus? _serverConfirmedStatus;
   TechnicianJobDetail? _lastKnownJob;
+  ChatRealtimeSubscription? _bookingBroadcastSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ensureBookingBroadcastSubscription();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    final subscription = _bookingBroadcastSubscription;
+    if (subscription != null) unawaited(subscription.close());
+    super.dispose();
+  }
+
+  void _ensureBookingBroadcastSubscription() {
+    if (_bookingBroadcastSubscription != null || !mounted) return;
+    _bookingBroadcastSubscription = ref
+        .read(chatRealtimeServiceProvider)
+        .subscribeBookingStatus(
+          onChange: (change) {
+            if (!mounted ||
+                change.table != ChatRealtimeTable.bookingStatus ||
+                (change.operation != ChatRealtimeOperation.statusChanged &&
+                    change.operation != ChatRealtimeOperation.costChanged) ||
+                change.bookingId?.toLowerCase() !=
+                    widget.bookingId.toLowerCase()) {
+              return;
+            }
+            _refreshBookingCostData();
+          },
+          onConnection: (connected) {
+            if (connected && mounted) _refreshBookingCostData();
+          },
+        );
+  }
+
+  void _refreshBookingCostData() {
+    if (!mounted) return;
+    _serverConfirmedStatus = null;
+    _lastKnownJob = null;
+    ref.invalidate(technicianJobDetailProvider(widget.bookingId));
+    final user = ref.read(currentUserProvider);
+    if (user != null) ref.invalidate(technicianJobsProvider(user.id));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    _ensureBookingBroadcastSubscription();
+    _refreshBookingCostData();
+  }
 
   @override
   Widget build(BuildContext context) {

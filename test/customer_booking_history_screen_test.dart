@@ -10,6 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/chat/application/chat_providers.dart';
+import 'package:fixmatch/features/chat/data/chat_realtime_service.dart';
 import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_history_repository.dart';
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
@@ -17,6 +19,8 @@ import 'package:fixmatch/features/customer/booking_history/domain/customer_booki
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
 import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
+
+import 'helpers/fake_chat_realtime_service.dart';
 
 const _customerId = '98500000-0000-4000-8000-000000000001';
 const _pendingId = '98700000-0000-4000-8000-000000000001';
@@ -31,6 +35,32 @@ final _customer = User.fromJson({
 });
 
 void main() {
+  testWidgets('customer booking detail refreshes on cost broadcast', (
+    tester,
+  ) async {
+    final repository = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.accepted),
+    ]);
+    final realtime = FakeChatRealtimeService();
+    await tester.pumpWidget(_customerDetailApp(repository, realtime: realtime));
+    await tester.pumpAndSettle();
+    final initialDetailCalls = repository.detailCalls;
+
+    realtime.emitBookingBroadcast(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _pendingId,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.detailCalls, greaterThan(initialDetailCalls));
+    final subscription = realtime.bookingStatus!;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(subscription.closed, isTrue);
+  });
+
   testWidgets('customer booking details show the accepted service cost only', (
     tester,
   ) async {
@@ -581,6 +611,9 @@ void main() {
         ProviderScope(
           overrides: [
             currentUserProvider.overrideWithValue(_customer),
+            chatRealtimeServiceProvider.overrideWithValue(
+              FakeChatRealtimeService(),
+            ),
             customerBookingHistoryRepositoryProvider.overrideWithValue(
               repository,
             ),
@@ -746,6 +779,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_customer),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             repository,
           ),
@@ -775,6 +811,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_customer),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             repository,
           ),
@@ -1045,6 +1084,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(null),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             repository,
           ),
@@ -1075,6 +1117,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_customer),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           customerBookingHistoryRepositoryProvider.overrideWithValue(
             _FakeHistoryRepository([
               _booking(_pendingId, CustomerBookingStatus.inProgress),
@@ -1101,6 +1146,9 @@ Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
     ProviderScope(
       overrides: [
         currentUserProvider.overrideWithValue(_customer),
+        chatRealtimeServiceProvider.overrideWithValue(
+          FakeChatRealtimeService(),
+        ),
         customerBookingHistoryRepositoryProvider.overrideWithValue(repository),
       ],
       child: router == null
@@ -1111,10 +1159,14 @@ Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
 Widget _customerDetailApp(
   _FakeHistoryRepository repository, {
   _FakeCustomerBookingImagesDataSource? imagesDataSource,
+  FakeChatRealtimeService? realtime,
 }) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
     currentUserProvider.overrideWithValue(_customer),
+    chatRealtimeServiceProvider.overrideWithValue(
+      realtime ?? FakeChatRealtimeService(),
+    ),
     customerBookingHistoryRepositoryProvider.overrideWithValue(repository),
     customerBookingImagesRepositoryProvider.overrideWithValue(
       CustomerBookingImagesRepository(

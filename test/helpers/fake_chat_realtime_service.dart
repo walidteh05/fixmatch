@@ -6,6 +6,7 @@ class FakeChatRealtimeService implements ChatRealtimeService {
   FakeChatRealtimeSubscription? room;
   FakeChatRealtimeSubscription? inbox;
   FakeChatRealtimeSubscription? bookingStatus;
+  final bookingStatusSubscriptions = <FakeChatRealtimeSubscription>[];
 
   @override
   ChatRealtimeSubscription subscribeRoom({
@@ -47,14 +48,23 @@ class FakeChatRealtimeService implements ChatRealtimeService {
       onConnection: onConnection,
     );
     bookingStatus = subscription;
+    bookingStatusSubscriptions.add(subscription);
     return subscription;
+  }
+
+  void emitBookingBroadcast(ChatRealtimeChange change) {
+    for (final subscription in bookingStatusSubscriptions.toList()) {
+      if (!subscription.closed) subscription.emit(change);
+    }
   }
 
   @override
   Future<void> dispose() async {
     await room?.close();
     await inbox?.close();
-    await bookingStatus?.close();
+    for (final subscription in bookingStatusSubscriptions) {
+      await subscription.close();
+    }
   }
 }
 

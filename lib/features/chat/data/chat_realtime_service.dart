@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum ChatRealtimeTable { messages, readStates, bookingStatus }
 
-enum ChatRealtimeOperation { insert, update, statusChanged }
+enum ChatRealtimeOperation { insert, update, statusChanged, costChanged }
 
 class ChatRealtimeChange {
   const ChatRealtimeChange({
@@ -216,6 +216,29 @@ class SupabaseChatRealtimeService implements ChatRealtimeService {
         }
       },
     );
+    channel.onBroadcast(
+      event: 'booking_cost_changed',
+      callback: (message) {
+        if (_disposed ||
+            generation != _bookingStatusChannelGeneration ||
+            _client.auth.currentUser?.id != userId) {
+          return;
+        }
+        final change = parseBookingCostBroadcast(message);
+        if (kDebugMode) {
+          debugPrint(
+            '[BookingBroadcast] cost event payload='
+            '${change == null ? 'invalid' : 'valid'}',
+          );
+        }
+        if (change == null) return;
+        for (final listener in List<_BookingStatusListener>.of(
+          _bookingStatusListeners.values,
+        )) {
+          listener.onChange(change);
+        }
+      },
+    );
     channel.subscribe((status, error) {
       if (generation != _bookingStatusChannelGeneration ||
           _client.auth.currentUser?.id != userId) {
@@ -327,16 +350,35 @@ class SupabaseChatRealtimeService implements ChatRealtimeService {
 
   static ChatRealtimeChange? parseBookingStatusBroadcast(
     Map<String, dynamic> message,
-  ) {
+  ) => _parseBookingBroadcast(
+    message,
+    expectedEvent: 'booking_status_changed',
+    operation: ChatRealtimeOperation.statusChanged,
+  );
+
+  @visibleForTesting
+  static ChatRealtimeChange? parseBookingCostBroadcast(
+    Map<String, dynamic> message,
+  ) => _parseBookingBroadcast(
+    message,
+    expectedEvent: 'booking_cost_changed',
+    operation: ChatRealtimeOperation.costChanged,
+  );
+
+  static ChatRealtimeChange? _parseBookingBroadcast(
+    Map<String, dynamic> message, {
+    required String expectedEvent,
+    required ChatRealtimeOperation operation,
+  }) {
     final event = message['event'];
-    if (event != null && event != 'booking_status_changed') return null;
+    if (event != null && event != expectedEvent) return null;
     final rawPayload = message['payload'] ?? message;
     if (rawPayload is! Map) return null;
     final bookingId = rawPayload['booking_id'];
     if (bookingId is! String || !_uuidPattern.hasMatch(bookingId)) return null;
     return ChatRealtimeChange(
       table: ChatRealtimeTable.bookingStatus,
-      operation: ChatRealtimeOperation.statusChanged,
+      operation: operation,
       bookingId: bookingId.toLowerCase(),
     );
   }

@@ -6,11 +6,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fixmatch/app/router/app_router.dart';
 import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/chat/application/chat_providers.dart';
 import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
 import 'package:fixmatch/features/technician/domain/technician_job.dart';
 import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
 import 'package:fixmatch/features/technician/presentation/screens/technician_job_detail_screen.dart';
 import 'package:fixmatch/features/technician/technician_providers.dart';
+
+import 'helpers/fake_chat_realtime_service.dart';
 
 const _technicianId = '11111111-1111-4111-8111-111111111111';
 const _bookingId = '22222222-2222-4222-8222-222222222222';
@@ -30,6 +33,8 @@ void main() {
   ) async {
     var guardChecks = 0;
     final repository = _NavigationRepository();
+    final realtime = FakeChatRealtimeService();
+    addTearDown(realtime.dispose);
     final router = createAppRouter(
       initialLocation: '/technician-jobs',
       currentUserReader: () => _technician,
@@ -53,6 +58,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_technician),
+          chatRealtimeServiceProvider.overrideWithValue(realtime),
           technicianJobRepositoryProvider.overrideWithValue(repository),
         ],
         child: MaterialApp.router(routerConfig: router),

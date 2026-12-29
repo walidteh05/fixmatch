@@ -13,6 +13,13 @@ class BookingAdditionalCostCard extends StatelessWidget {
     required this.expanded,
     required this.onToggleExpanded,
     this.statusOverride,
+    this.cancelReasonOverride,
+    this.showCustomerActions = false,
+    this.showTechnicianWithdrawal = false,
+    this.actionsBusy = false,
+    this.onApprove,
+    this.onReject,
+    this.onWithdraw,
     super.key,
   });
 
@@ -22,15 +29,33 @@ class BookingAdditionalCostCard extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggleExpanded;
   final BookingAdditionalCostStatus? statusOverride;
+  final BookingAdditionalCostCancelReason? cancelReasonOverride;
+  final bool showCustomerActions;
+  final bool showTechnicianWithdrawal;
+  final bool actionsBusy;
+  final VoidCallback? onApprove;
+  final VoidCallback? onReject;
+  final VoidCallback? onWithdraw;
 
   @override
   Widget build(BuildContext context) {
     final status = statusOverride ?? additionalCost.status;
     final view = _statusView(
       status,
-      additionalCost.cancelReason,
+      cancelReasonOverride ?? additionalCost.cancelReason,
       isTechnicianViewer,
     );
+    final resolved =
+        status == BookingAdditionalCostStatus.rejected ||
+        status == BookingAdditionalCostStatus.cancelled;
+    final totalLabel = switch (status) {
+      BookingAdditionalCostStatus.pending => 'ยอดรวมหากอนุมัติ',
+      BookingAdditionalCostStatus.approved => 'ยอดรวมหลังอนุมัติ',
+      BookingAdditionalCostStatus.rejected ||
+      BookingAdditionalCostStatus.cancelled ||
+      BookingAdditionalCostStatus.unknown => 'ยอดรวมที่เสนอไว้',
+    };
+
     return Container(
       key: ValueKey('bookingAdditionalCostCard:$messageId'),
       width: double.infinity,
@@ -97,11 +122,84 @@ class BookingAdditionalCostCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           _AmountRow(
-            label: 'ยอดรวมใหม่',
+            label: totalLabel,
             amount: additionalCost.totalAfter,
-            emphasized: true,
+            emphasized:
+                !resolved && status != BookingAdditionalCostStatus.unknown,
             large: true,
           ),
+          if (status == BookingAdditionalCostStatus.pending &&
+              showCustomerActions) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                key: ValueKey('additionalCostApprove:$messageId'),
+                onPressed: actionsBusy ? null : onApprove,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.brand,
+                  foregroundColor: AppColors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: actionsBusy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.surface,
+                        ),
+                      )
+                    : const Icon(Icons.check_rounded),
+                label: const Text('อนุมัติค่าใช้จ่าย'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: OutlinedButton(
+                key: ValueKey('additionalCostReject:$messageId'),
+                onPressed: actionsBusy ? null : onReject,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: BorderSide(color: AppColors.error),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('ปฏิเสธ'),
+              ),
+            ),
+          ],
+          if (status == BookingAdditionalCostStatus.pending &&
+              showTechnicianWithdrawal) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: OutlinedButton.icon(
+                key: ValueKey('additionalCostWithdraw:$messageId'),
+                onPressed: actionsBusy ? null : onWithdraw,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: BorderSide(color: AppColors.error),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: actionsBusy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.undo_rounded),
+                label: const Text('ถอนรายการ'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -163,22 +261,34 @@ class _StatusBadge extends StatelessWidget {
       color: view.color.withValues(alpha: .12),
       borderRadius: BorderRadius.circular(14),
     ),
-    child: Text(
-      view.label,
-      softWrap: true,
-      style: TextStyle(
-        color: view.color,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-      ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (view.icon != null) ...[
+          Icon(view.icon, size: 15, color: view.color),
+          const SizedBox(width: 4),
+        ],
+        Flexible(
+          child: Text(
+            view.label,
+            softWrap: true,
+            style: TextStyle(
+              color: view.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
 
 class _AdditionalCostStatusView {
-  const _AdditionalCostStatusView(this.label, this.color);
+  const _AdditionalCostStatusView(this.label, this.color, {this.icon});
   final String label;
   final Color color;
+  final IconData? icon;
 }
 
 _AdditionalCostStatusView _statusView(
@@ -193,14 +303,16 @@ _AdditionalCostStatusView _statusView(
   BookingAdditionalCostStatus.approved => const _AdditionalCostStatusView(
     'อนุมัติแล้ว',
     AppColors.success,
+    icon: Icons.check_circle_rounded,
   ),
   BookingAdditionalCostStatus.rejected => const _AdditionalCostStatusView(
-    'ปฏิเสธแล้ว',
+    'ลูกค้าปฏิเสธแล้ว',
     AppColors.error,
   ),
   BookingAdditionalCostStatus.cancelled => _AdditionalCostStatusView(
     switch (cancelReason) {
-      BookingAdditionalCostCancelReason.technicianWithdrawn => 'ช่างถอนรายการ',
+      BookingAdditionalCostCancelReason.technicianWithdrawn =>
+        'ช่างถอนรายการแล้ว',
       BookingAdditionalCostCancelReason.bookingCancelled => 'ยกเลิกตามการจอง',
       BookingAdditionalCostCancelReason.unknown => 'รายการถูกยกเลิก',
     },

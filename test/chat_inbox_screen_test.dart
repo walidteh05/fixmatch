@@ -117,6 +117,34 @@ void main() {
     expect(repository.initialRequests, greaterThanOrEqualTo(2));
   });
 
+  testWidgets('booking cost broadcast refreshes the Inbox RPC result', (
+    tester,
+  ) async {
+    final repository = _FakeChatRepository([
+      _conversation(status: 'accepted', name: 'Additional cost customer'),
+    ]);
+    final realtime = FakeChatRealtimeService();
+    await _pumpInbox(tester, repository, realtime: realtime);
+    final initialRequests = repository.initialRequests;
+
+    repository.firstPage
+      ..clear()
+      ..add(
+        _conversation(status: 'in_progress', name: 'Additional cost customer'),
+      );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: 'aa100000-0000-4000-8000-000000000001',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.initialRequests, greaterThan(initialRequests));
+    expect(find.text('Additional cost customer'), findsOneWidget);
+  });
+
   testWidgets('Inbox realtime channel is cleaned up on dispose', (
     tester,
   ) async {

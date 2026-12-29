@@ -34,6 +34,10 @@ const _respondableBookingId = '10000000-0000-4000-8000-000000000001';
 const _respondableConversationId = '20000000-0000-4000-8000-000000000002';
 const _respondableQuotationId = '30000000-0000-4000-8000-000000000003';
 const _respondableMessageId = '40000000-0000-4000-8000-000000000004';
+const _additionalCostBookingId = '50000000-0000-4000-8000-000000000005';
+const _additionalCostConversationId = '60000000-0000-4000-8000-000000000006';
+const _additionalCostId = '70000000-0000-4000-8000-000000000007';
+const _additionalCostMessageId = '80000000-0000-4000-8000-000000000008';
 
 void main() {
   testWidgets('technician awaiting quote opens the quotation sheet', (
@@ -121,6 +125,695 @@ void main() {
     expect(
       find.byKey(const ValueKey('chatRoomOfferAdditionalCost')),
       findsNothing,
+    );
+  });
+
+  testWidgets('customer can approve current pending additional cost', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost
+      ..onRespond = (response, action) {
+        roomRepository.room = _resolvedActionRoom(
+          cost,
+          status: action == BookingAdditionalCostAction.approve
+              ? 'approved'
+              : 'rejected',
+          approved: action == BookingAdditionalCostAction.approve,
+        );
+      };
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+
+    final approve = find.byKey(
+      const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+    );
+    final reject = find.byKey(
+      const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+    );
+    expect(approve, findsOneWidget);
+    expect(reject, findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostWithdraw:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(approve);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+    final dialog = find.byKey(const ValueKey('additionalCostDialog:approve'));
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('฿500')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('฿300')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('฿800')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: dialog,
+        matching: find.byKey(const ValueKey('confirmAdditionalCostAction')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(actionRepository.responses, hasLength(1));
+    expect(
+      actionRepository.responses.single.bookingId,
+      _additionalCostBookingId,
+    );
+    expect(
+      actionRepository.responses.single.additionalCostId,
+      _additionalCostId,
+    );
+    expect(
+      actionRepository.responses.single.action,
+      BookingAdditionalCostAction.approve,
+    );
+    expect(find.text('อนุมัติแล้ว'), findsOneWidget);
+    expect(find.text('อนุมัติค่าใช้จ่ายเพิ่มเติมแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('canceling customer rejection confirmation makes no RPC', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost;
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(_actionRoom(cost, mine: false)),
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+    final reject = find.byKey(
+      const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(reject);
+    await tester.tap(reject);
+    await tester.pumpAndSettle();
+    final dialog = find.byKey(const ValueKey('additionalCostDialog:reject'));
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('฿300')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('ย้อนกลับ')),
+    );
+    await tester.pumpAndSettle();
+    expect(actionRepository.responses, isEmpty);
+    expect(actionRepository.withdrawals, isEmpty);
+  });
+
+  testWidgets('customer rejection calls reject and preserves original total', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost
+      ..onRespond = (response, action) {
+        roomRepository.room = _resolvedActionRoom(
+          cost,
+          status: 'rejected',
+          approved: false,
+        );
+      };
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+    final reject = find.byKey(
+      const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(reject);
+    await tester.tap(reject);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmAdditionalCostAction')));
+    await tester.pumpAndSettle();
+
+    expect(actionRepository.responses, hasLength(1));
+    expect(
+      actionRepository.responses.single.action,
+      BookingAdditionalCostAction.reject,
+    );
+    expect(find.text('ลูกค้าปฏิเสธแล้ว'), findsOneWidget);
+    expect(find.text('ยอดรวมที่เสนอไว้'), findsOneWidget);
+    expect(find.text('ปฏิเสธค่าใช้จ่ายเพิ่มเติมแล้ว'), findsOneWidget);
+  });
+
+  testWidgets('technician can withdraw pending cost while send is disabled', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(
+      _actionRoom(cost, canSend: false, mine: true),
+    );
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost
+      ..onWithdraw = (response) {
+        roomRepository.room = _resolvedActionRoom(
+          cost,
+          status: 'cancelled',
+          approved: false,
+          cancelReason: 'technician_withdrawn',
+        );
+      };
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.technician,
+      additionalCostRepository: actionRepository,
+    );
+    final withdraw = find.byKey(
+      const ValueKey('additionalCostWithdraw:$_additionalCostMessageId'),
+    );
+    expect(withdraw, findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    await tester.ensureVisible(withdraw);
+    await tester.tap(withdraw);
+    await tester.pumpAndSettle();
+    final dialog = find.byKey(const ValueKey('additionalCostDialog:withdraw'));
+    expect(dialog, findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: dialog,
+        matching: find.byKey(const ValueKey('confirmAdditionalCostAction')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(actionRepository.withdrawals, hasLength(1));
+    expect(
+      actionRepository.withdrawals.single.bookingId,
+      _additionalCostBookingId,
+    );
+    expect(
+      actionRepository.withdrawals.single.additionalCostId,
+      _additionalCostId,
+    );
+    expect(find.text('ช่างถอนรายการแล้ว'), findsOneWidget);
+    expect(find.byType(BookingAdditionalCostCard), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('chatRoomOfferAdditionalCost')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('stale pending item is blocked after dialog opens', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost;
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+    final approve = find.byKey(
+      const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(approve);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+    roomRepository.room = _actionRoom(
+      cost,
+      status: 'cancelled',
+      canSend: false,
+      mine: false,
+      cancelReason: 'booking_cancelled',
+      includePendingSummary: false,
+    );
+    await tester.tap(find.byKey(const ValueKey('confirmAdditionalCostAction')));
+    await tester.pumpAndSettle();
+    expect(actionRepository.responses, isEmpty);
+    expect(
+      find.byKey(const ValueKey('additionalCostActionError')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('network retry repeats the same additional cost action', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost
+      ..responseFailures = 1;
+    // The first ambiguous attempt leaves backend state pending, so a retry
+    // must use the same booking, cost and action parameters.
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+    final approve = find.byKey(
+      const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(approve);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmAdditionalCostAction')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('additionalCostActionError')),
+      findsOneWidget,
+    );
+    expect(actionRepository.responses, hasLength(1));
+
+    actionRepository.onRespond = (response, action) {
+      roomRepository.room = _resolvedActionRoom(
+        cost,
+        status: 'approved',
+        approved: true,
+      );
+    };
+    await tester.tap(find.byKey(const ValueKey('confirmAdditionalCostAction')));
+    await tester.pumpAndSettle();
+    expect(actionRepository.responses, hasLength(2));
+    expect(
+      actionRepository.responses
+          .map((call) => (call.bookingId, call.additionalCostId, call.action))
+          .toSet(),
+      {
+        (
+          _additionalCostBookingId,
+          _additionalCostId,
+          BookingAdditionalCostAction.approve,
+        ),
+      },
+    );
+  });
+
+  testWidgets('additional cost confirmation ignores a second tap in flight', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final roomRepository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost
+      ..onRespond = (response, action) {
+        roomRepository.room = _resolvedActionRoom(
+          cost,
+          status: 'approved',
+          approved: true,
+        );
+      }
+      ..actionGate = Completer<void>();
+    await _pumpRoom(
+      tester,
+      roomRepository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      additionalCostRepository: actionRepository,
+    );
+    final approve = find.byKey(
+      const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(approve);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+    final confirm = find.byKey(const ValueKey('confirmAdditionalCostAction'));
+    await tester.tap(confirm);
+    await tester.pump();
+    await tester.tap(confirm);
+    await tester.pump();
+    expect(actionRepository.responses, hasLength(1));
+    actionRepository.actionGate!.complete();
+    await tester.pumpAndSettle();
+    expect(actionRepository.responses, hasLength(1));
+  });
+
+  testWidgets('customer actions require the current pending cost id', (
+    tester,
+  ) async {
+    final messageCost = _actionCost();
+    final differentPendingCost = _actionCost(
+      id: '90000000-0000-4000-8000-000000000009',
+      messageId: 'a0000000-0000-4000-8000-00000000000a',
+    );
+    final room = _room(
+      bookingId: _additionalCostBookingId,
+      status: 'accepted',
+      conversationId: _additionalCostConversationId,
+      messages: [_additionalCostMessage(messageCost, mine: false)],
+      additionalCostStatuses: const [
+        BookingAdditionalCostStatusSnapshot(
+          additionalCostId: _additionalCostId,
+          sequenceNumber: 1,
+          status: BookingAdditionalCostStatus.pending,
+        ),
+      ],
+      additionalCostSummary: BookingAdditionalCostSummary(
+        originalAmount: 500,
+        approvedAdditionalAmount: 0,
+        totalAgreedAmount: 500,
+        pendingAdditionalCost: differentPendingCost,
+      ),
+    );
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(room),
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('matching booking cost event refreshes the current Room once', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final repository = _FakeChatRepository(_actionRoom(cost));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.technician,
+      realtime: realtime,
+    );
+    final initialLoads = repository.roomLoadCount;
+
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: '90000000-0000-4000-8000-000000000009',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.roomLoadCount, initialLoads);
+
+    repository.room = _resolvedActionRoom(
+      cost,
+      status: 'approved',
+      approved: true,
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _additionalCostBookingId,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('อนุมัติแล้ว'), findsOneWidget);
+    expect(find.text('ยอดรวมหลังอนุมัติ'), findsOneWidget);
+    expect(find.text('฿800'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostWithdraw:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('chatRoomOfferAdditionalCost')),
+      findsOneWidget,
+    );
+    expect(find.byType(BookingAdditionalCostCard), findsOneWidget);
+  });
+
+  testWidgets('cost broadcast updates rejected and withdrawn history cards', (
+    tester,
+  ) async {
+    Future<void> verifyResolution({
+      required ChatRoomRole role,
+      required String status,
+      String? cancelReason,
+      required String expectedLabel,
+    }) async {
+      final cost = _actionCost();
+      final repository = _FakeChatRepository(
+        _actionRoom(cost, mine: role == ChatRoomRole.technician),
+      );
+      final realtime = FakeChatRealtimeService();
+      await _pumpRoom(
+        tester,
+        repository,
+        bookingId: _additionalCostBookingId,
+        role: role,
+        realtime: realtime,
+      );
+      repository.room = _resolvedActionRoom(
+        cost,
+        status: status,
+        approved: false,
+        cancelReason: cancelReason,
+      );
+      realtime.bookingStatus!.emit(
+        const ChatRealtimeChange(
+          table: ChatRealtimeTable.bookingStatus,
+          operation: ChatRealtimeOperation.costChanged,
+          bookingId: _additionalCostBookingId,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(expectedLabel), findsOneWidget);
+      expect(find.byType(BookingAdditionalCostCard), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('additionalCostWithdraw:$_additionalCostMessageId'),
+        ),
+        findsNothing,
+      );
+      if (role == ChatRoomRole.technician) {
+        expect(
+          find.byKey(const ValueKey('chatRoomOfferAdditionalCost')),
+          findsOneWidget,
+        );
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+
+    await verifyResolution(
+      role: ChatRoomRole.technician,
+      status: 'rejected',
+      expectedLabel: 'ลูกค้าปฏิเสธแล้ว',
+    );
+    await verifyResolution(
+      role: ChatRoomRole.customer,
+      status: 'cancelled',
+      cancelReason: 'technician_withdrawn',
+      expectedLabel: 'ช่างถอนรายการแล้ว',
+    );
+  });
+
+  testWidgets('a newer cost event is not lost during an older Room refresh', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final repository = _FakeChatRepository(_actionRoom(cost));
+    final realtime = FakeChatRealtimeService();
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      realtime: realtime,
+    );
+    final initialLoads = repository.roomLoadCount;
+    final roomLoadGate = Completer<void>();
+    repository.roomLoadGate = roomLoadGate;
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _additionalCostBookingId,
+      ),
+    );
+    await tester.pump();
+    repository.room = _resolvedActionRoom(
+      cost,
+      status: 'rejected',
+      approved: false,
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _additionalCostBookingId,
+      ),
+    );
+    await tester.pump();
+    roomLoadGate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('ลูกค้าปฏิเสธแล้ว'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('additionalCostReject:$_additionalCostMessageId'),
+      ),
+      findsNothing,
+    );
+    expect(repository.roomLoadCount, initialLoads + 2);
+    expect(find.byType(BookingAdditionalCostCard), findsOneWidget);
+  });
+
+  testWidgets('cost broadcast invalidates an open stale action dialog', (
+    tester,
+  ) async {
+    final cost = _actionCost();
+    final repository = _FakeChatRepository(_actionRoom(cost, mine: false));
+    final realtime = FakeChatRealtimeService();
+    final actionRepository = _FakeBookingAdditionalCostRepository()
+      ..actionCost = cost;
+    await _pumpRoom(
+      tester,
+      repository,
+      bookingId: _additionalCostBookingId,
+      role: ChatRoomRole.customer,
+      realtime: realtime,
+      additionalCostRepository: actionRepository,
+    );
+    final approve = find.byKey(
+      const ValueKey('additionalCostApprove:$_additionalCostMessageId'),
+    );
+    await tester.ensureVisible(approve);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+
+    repository.room = _actionRoom(
+      cost,
+      status: 'cancelled',
+      canSend: false,
+      mine: false,
+      cancelReason: 'booking_cancelled',
+      includePendingSummary: false,
+    );
+    realtime.bookingStatus!.emit(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _additionalCostBookingId,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmAdditionalCostAction')));
+    await tester.pumpAndSettle();
+
+    expect(actionRepository.responses, isEmpty);
+    expect(
+      find.text('รายการหรือสถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('additional cost form starts without a false cap error', (
+    tester,
+  ) async {
+    final room = _room(
+      status: 'accepted',
+      messages: const [],
+      additionalCostSummary: const BookingAdditionalCostSummary(
+        originalAmount: 500,
+        approvedAdditionalAmount: 0,
+        totalAgreedAmount: 500,
+      ),
+    );
+    await _pumpRoom(
+      tester,
+      _FakeChatRepository(room),
+      role: ChatRoomRole.technician,
+    );
+    await tester.tap(find.byKey(const ValueKey('chatRoomOfferAdditionalCost')));
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('ยอดรวมต้องไม่เกิน 999,999 บาท'), findsNothing);
+
+    final amount = find.byKey(const ValueKey('additionalCostAmountField'));
+    await tester.enterText(amount, '300');
+    await tester.pump();
+    final preview = find.byKey(const ValueKey('additionalCostProjectedTotal'));
+    expect(tester.widget<Text>(preview).data, '฿800');
+
+    await tester.enterText(amount, '0');
+    await tester.pump();
+    expect(
+      find.text('กรุณากรอกจำนวนเงินเป็นจำนวนเต็มตั้งแต่ 1 บาท'),
+      findsOneWidget,
+    );
+    expect(tester.widget<Text>(preview).data, '—');
+
+    await tester.enterText(amount, '999500');
+    await tester.pump();
+    expect(find.text('ยอดรวมต้องไม่เกิน 999,999 บาท'), findsOneWidget);
+    expect(tester.widget<Text>(preview).data, '—');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('submitAdditionalCost')),
+          )
+          .onPressed,
+      isNull,
     );
   });
 
@@ -1307,7 +2000,7 @@ void main() {
     realtime.bookingStatus!.emit(
       const ChatRealtimeChange(
         table: ChatRealtimeTable.bookingStatus,
-        operation: ChatRealtimeOperation.update,
+        operation: ChatRealtimeOperation.statusChanged,
         bookingId: 'booking-1',
       ),
     );
@@ -2970,6 +3663,7 @@ ChatRoom _room({
   required List<ChatMessage> messages,
   ChatReadState? otherReadState,
   List<BookingQuotationStatusSnapshot> quotationStatuses = const [],
+  List<BookingAdditionalCostStatusSnapshot> additionalCostStatuses = const [],
   BookingAdditionalCostSummary additionalCostSummary =
       BookingAdditionalCostSummary.empty,
 }) => ChatRoom(
@@ -2988,6 +3682,7 @@ ChatRoom _room({
       const ChatReadState(lastReadAt: null, lastReadMessageId: null),
   pageSize: 30,
   quotationStatuses: quotationStatuses,
+  additionalCostStatuses: additionalCostStatuses,
   additionalCostSummary: additionalCostSummary,
 );
 
@@ -3114,6 +3809,105 @@ ChatMessage _additionalCostMessage(
   additionalCost: additionalCost,
 );
 
+BookingAdditionalCost _actionCost({
+  String id = _additionalCostId,
+  String? messageId = _additionalCostMessageId,
+  String status = 'pending',
+  String? cancelReason,
+}) => BookingAdditionalCost.fromMap({
+  'additional_cost_id': id,
+  'booking_id': _additionalCostBookingId,
+  'message_id': messageId,
+  'sequence_number': 1,
+  'description': 'Replace a damaged part',
+  'amount': 300,
+  'total_before': 500,
+  'total_after': 800,
+  'status': status,
+  'cancel_reason': cancelReason,
+  'created_at': '2026-12-24T11:00:00Z',
+  'responded_at': status == 'pending' ? null : '2026-12-24T11:05:00Z',
+});
+
+ChatRoom _actionRoom(
+  BookingAdditionalCost cost, {
+  String status = 'accepted',
+  bool canSend = true,
+  bool mine = true,
+  String? cancelReason,
+  bool includePendingSummary = true,
+}) => _room(
+  bookingId: _additionalCostBookingId,
+  status: status,
+  canSend: canSend,
+  conversationId: _additionalCostConversationId,
+  messages: [_additionalCostMessage(cost, mine: mine)],
+  additionalCostStatuses: [
+    BookingAdditionalCostStatusSnapshot.fromRow({
+      'additional_cost_id': cost.additionalCostId,
+      'sequence_number': cost.sequenceNumber,
+      'status': status == 'accepted' || status == 'in_progress'
+          ? cost.statusValue
+          : status,
+      'cancel_reason': cancelReason,
+      'created_at': cost.createdAt?.toIso8601String(),
+      'responded_at': status == 'accepted' || status == 'in_progress'
+          ? null
+          : '2026-12-24T11:05:00Z',
+    }),
+  ],
+  additionalCostSummary: BookingAdditionalCostSummary(
+    originalAmount: 500,
+    approvedAdditionalAmount: 0,
+    totalAgreedAmount: 500,
+    pendingAdditionalCost: includePendingSummary ? cost : null,
+  ),
+);
+
+ChatRoom _resolvedActionRoom(
+  BookingAdditionalCost cost, {
+  required String status,
+  required bool approved,
+  String? cancelReason,
+}) {
+  final resolved = BookingAdditionalCost.fromMap({
+    'additional_cost_id': cost.additionalCostId,
+    'booking_id': cost.bookingId,
+    'message_id': cost.messageId,
+    'sequence_number': cost.sequenceNumber,
+    'description': cost.description,
+    'amount': cost.amount,
+    'total_before': cost.totalBefore,
+    'total_after': cost.totalAfter,
+    'status': status,
+    'cancel_reason': cancelReason,
+    'created_at': cost.createdAt?.toIso8601String(),
+    'responded_at': '2026-12-24T11:05:00Z',
+  });
+  return _room(
+    bookingId: _additionalCostBookingId,
+    status: 'accepted',
+    canSend: true,
+    conversationId: _additionalCostConversationId,
+    messages: [_additionalCostMessage(cost)],
+    additionalCostStatuses: [
+      BookingAdditionalCostStatusSnapshot.fromRow({
+        'additional_cost_id': cost.additionalCostId,
+        'sequence_number': cost.sequenceNumber,
+        'status': status,
+        'cancel_reason': cancelReason,
+        'created_at': cost.createdAt?.toIso8601String(),
+        'responded_at': resolved.respondedAt?.toIso8601String(),
+      }),
+    ],
+    additionalCostSummary: BookingAdditionalCostSummary(
+      originalAmount: 500,
+      approvedAdditionalAmount: approved ? cost.amount : 0,
+      totalAgreedAmount: approved ? cost.totalAfter : cost.totalBefore,
+    ),
+  );
+}
+
 ChatConversation _conversation() => ChatConversation(
   bookingId: 'booking-1',
   conversationId: 'conversation-1',
@@ -3149,6 +3943,7 @@ class _FakeChatRepository implements ChatRepository {
   int imageConfirmationFailures = 0;
   final imageClientIds = <String>[];
   Completer<void>? sendGate;
+  Completer<void>? roomLoadGate;
   int roomLoadCount = 0;
   bool createdConversation = false;
   final sentBodies = <String>[];
@@ -3173,11 +3968,15 @@ class _FakeChatRepository implements ChatRepository {
       loadFailures--;
       throw StateError('test load error');
     }
+    final requestedRoom = room;
+    final gate = roomLoadGate;
+    roomLoadGate = null;
+    if (gate != null) await gate.future;
     roomPageCursors.add(before);
     if (before != null) {
       return _room(messages: olderMessages, canSend: room.canSend);
     }
-    return room;
+    return gate == null ? room : requestedRoom;
   }
 
   @override
@@ -3298,9 +4097,18 @@ class _FakeChatRepository implements ChatRepository {
 class _FakeBookingAdditionalCostRepository
     implements BookingAdditionalCostRepository {
   final requests = <SendBookingAdditionalCostRequest>[];
+  final responses = <_AdditionalCostResponseCall>[];
+  final withdrawals = <_AdditionalCostWithdrawalCall>[];
   int failures = 0;
+  int responseFailures = 0;
+  bool commitBeforeResponseFailure = false;
   Completer<void>? sendGate;
+  Completer<void>? actionGate;
+  BookingAdditionalCost? actionCost;
   void Function(BookingAdditionalCost cost)? onSend;
+  void Function(BookingAdditionalCost cost, BookingAdditionalCostAction action)?
+  onRespond;
+  void Function(BookingAdditionalCost cost)? onWithdraw;
 
   @override
   Future<BookingAdditionalCost> send(
@@ -3336,13 +4144,95 @@ class _FakeBookingAdditionalCostRepository
     required String bookingId,
     required String additionalCostId,
     required BookingAdditionalCostAction action,
-  }) => throw UnimplementedError();
+  }) async {
+    responses.add(
+      _AdditionalCostResponseCall(
+        bookingId: bookingId,
+        additionalCostId: additionalCostId,
+        action: action,
+      ),
+    );
+    await actionGate?.future;
+    final source = actionCost!;
+    final response = _resolvedCost(
+      source,
+      status: action == BookingAdditionalCostAction.approve
+          ? 'approved'
+          : 'rejected',
+    );
+    if (responseFailures > 0) {
+      responseFailures--;
+      if (commitBeforeResponseFailure) onRespond?.call(response, action);
+      throw const BookingAdditionalCostFailure(
+        BookingAdditionalCostFailureKind.network,
+      );
+    }
+    onRespond?.call(response, action);
+    return response;
+  }
 
   @override
   Future<BookingAdditionalCost> withdraw({
     required String bookingId,
     required String additionalCostId,
-  }) => throw UnimplementedError();
+  }) async {
+    withdrawals.add(
+      _AdditionalCostWithdrawalCall(
+        bookingId: bookingId,
+        additionalCostId: additionalCostId,
+      ),
+    );
+    await actionGate?.future;
+    final response = _resolvedCost(
+      actionCost!,
+      status: 'cancelled',
+      cancelReason: 'technician_withdrawn',
+    );
+    onWithdraw?.call(response);
+    return response;
+  }
+
+  BookingAdditionalCost _resolvedCost(
+    BookingAdditionalCost source, {
+    required String status,
+    String? cancelReason,
+  }) => BookingAdditionalCost.fromMap({
+    'additional_cost_id': source.additionalCostId,
+    'booking_id': source.bookingId,
+    'message_id': source.messageId,
+    'sequence_number': source.sequenceNumber,
+    'description': source.description,
+    'amount': source.amount,
+    'total_before': source.totalBefore,
+    'total_after': source.totalAfter,
+    'status': status,
+    'cancel_reason': cancelReason,
+    'created_at': source.createdAt?.toIso8601String(),
+    'responded_at': '2026-12-24T11:05:00Z',
+    'booking_status': 'accepted',
+  });
+}
+
+class _AdditionalCostResponseCall {
+  const _AdditionalCostResponseCall({
+    required this.bookingId,
+    required this.additionalCostId,
+    required this.action,
+  });
+
+  final String bookingId;
+  final String additionalCostId;
+  final BookingAdditionalCostAction action;
+}
+
+class _AdditionalCostWithdrawalCall {
+  const _AdditionalCostWithdrawalCall({
+    required this.bookingId,
+    required this.additionalCostId,
+  });
+
+  final String bookingId;
+  final String additionalCostId;
 }
 
 class _FakeBookingQuotationRepository implements BookingQuotationRepository {

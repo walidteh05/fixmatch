@@ -10,6 +10,8 @@ import 'package:fixmatch/app/router/app_routes.dart';
 import 'package:fixmatch/app/theme/app_colors.dart';
 import 'package:fixmatch/app/theme/app_theme.dart';
 import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/chat/application/chat_providers.dart';
+import 'package:fixmatch/features/chat/data/chat_realtime_service.dart';
 import 'package:fixmatch/features/technician/data/technician_job_repository.dart';
 import 'package:fixmatch/features/technician/domain/technician_job.dart';
 import 'package:fixmatch/features/technician/domain/technician_job_detail.dart';
@@ -19,6 +21,8 @@ import 'package:fixmatch/features/customer/booking_history/application/customer_
 import 'package:fixmatch/features/customer/booking_history/data/customer_booking_images_repository.dart';
 import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
 import 'package:fixmatch/features/quotation/domain/booking_additional_cost.dart';
+
+import 'helpers/fake_chat_realtime_service.dart';
 
 const _technicianId = '11111111-1111-4111-8111-111111111111';
 const _bookingId = '22222222-2222-4222-8222-222222222222';
@@ -33,6 +37,30 @@ final _technician = User.fromJson({
 });
 
 void main() {
+  testWidgets('technician job detail refreshes on cost broadcast', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()..status = TechnicianJobStatus.accepted;
+    final realtime = FakeChatRealtimeService();
+    await tester.pumpWidget(_detailApp(repository, realtime: realtime));
+    await tester.pumpAndSettle();
+    final initialDetailCalls = repository.detailCalls;
+
+    realtime.emitBookingBroadcast(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.costChanged,
+        bookingId: _bookingId,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.detailCalls, greaterThan(initialDetailCalls));
+    final subscription = realtime.bookingStatus!;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(subscription.closed, isTrue);
+  });
+
   testWidgets('technician detail shows the accepted service cost', (
     tester,
   ) async {
@@ -270,6 +298,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_technician),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           technicianJobRepositoryProvider.overrideWithValue(
             _FakeRepository()..status = TechnicianJobStatus.awaitingQuote,
           ),
@@ -358,6 +389,9 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserProvider.overrideWithValue(_technician),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
           technicianJobRepositoryProvider.overrideWithValue(detailRepository),
           customerBookingImagesRepositoryProvider.overrideWithValue(
             CustomerBookingImagesRepository(_FakeImagesDataSource(count: 0)),
@@ -1054,10 +1088,14 @@ void _setTallViewport(WidgetTester tester) {
 Widget _detailApp(
   _FakeRepository repository, {
   _FakeImagesDataSource? images,
+  FakeChatRealtimeService? realtime,
 }) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
     currentUserProvider.overrideWithValue(_technician),
+    chatRealtimeServiceProvider.overrideWithValue(
+      realtime ?? FakeChatRealtimeService(),
+    ),
     technicianJobRepositoryProvider.overrideWithValue(repository),
     customerBookingImagesRepositoryProvider.overrideWithValue(
       CustomerBookingImagesRepository(

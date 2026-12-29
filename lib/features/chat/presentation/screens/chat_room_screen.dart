@@ -32,6 +32,72 @@ import '../../../technician/technician_providers.dart';
 
 enum ChatRoomRole { customer, technician }
 
+enum _AdditionalCostActionIntent { approve, reject, withdraw }
+
+String _additionalCostDialogTitle(_AdditionalCostActionIntent intent) =>
+    switch (intent) {
+      _AdditionalCostActionIntent.approve => 'ยืนยันค่าใช้จ่ายเพิ่มเติม',
+      _AdditionalCostActionIntent.reject => 'ปฏิเสธค่าใช้จ่ายเพิ่มเติม',
+      _AdditionalCostActionIntent.withdraw => 'ถอนรายการค่าใช้จ่ายเพิ่มเติม',
+    };
+
+String _additionalCostConfirmLabel(_AdditionalCostActionIntent intent) =>
+    switch (intent) {
+      _AdditionalCostActionIntent.approve => 'ยืนยันการอนุมัติ',
+      _AdditionalCostActionIntent.reject => 'ยืนยันการปฏิเสธ',
+      _AdditionalCostActionIntent.withdraw => 'ยืนยันการถอน',
+    };
+
+String _additionalCostSuccessMessage(_AdditionalCostActionIntent intent) =>
+    switch (intent) {
+      _AdditionalCostActionIntent.approve => 'อนุมัติค่าใช้จ่ายเพิ่มเติมแล้ว',
+      _AdditionalCostActionIntent.reject => 'ปฏิเสธค่าใช้จ่ายเพิ่มเติมแล้ว',
+      _AdditionalCostActionIntent.withdraw =>
+        'ถอนรายการค่าใช้จ่ายเพิ่มเติมแล้ว',
+    };
+
+class _AdditionalCostDialogAmount extends StatelessWidget {
+  const _AdditionalCostDialogAmount({
+    required this.label,
+    required this.amount,
+    this.emphasized = false,
+  });
+
+  final String label;
+  final int amount;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: AppColors.customerNavy,
+              fontWeight: emphasized ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            '฿${_formatQuotationAmount(amount)}',
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: emphasized ? AppColors.brand : AppColors.customerNavy,
+              fontWeight: emphasized ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class ChatRoomScreen extends ConsumerStatefulWidget {
   const ChatRoomScreen({
     required this.bookingId,
@@ -128,6 +194,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
   bool _additionalCostSheetOpen = false;
   bool _didHandleAdditionalCostRouteIntent = false;
   bool _additionalCostSending = false;
+  bool _additionalCostActionDialogOpen = false;
+  bool _additionalCostActionInFlight = false;
+  String? _actingAdditionalCostId;
 
   @override
   void initState() {
@@ -167,6 +236,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         .subscribeBookingStatus(
           onChange: (change) {
             if (!mounted) return;
+            if (change.table != ChatRealtimeTable.bookingStatus ||
+                (change.operation != ChatRealtimeOperation.statusChanged &&
+                    change.operation != ChatRealtimeOperation.costChanged)) {
+              return;
+            }
             if (change.bookingId?.toLowerCase() !=
                 widget.bookingId.toLowerCase()) {
               if (kDebugMode) {
@@ -178,6 +252,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
               debugPrint('[BookingBroadcast] room matched');
             }
             _bookingStatusRevision++;
+            ref.invalidate(chatInboxProvider);
+            ref.invalidate(chatInboxPageProvider);
             unawaited(_refreshRoom(silent: true, bookingStatusBroadcast: true));
           },
           onConnection: (connected) {
@@ -779,6 +855,372 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     ref.invalidate(customerBookingHistoryProvider);
     ref.invalidate(technicianJobsProvider);
   }
+
+  BookingAdditionalCostStatusSnapshot? _additionalCostStatusFor(
+    ChatRoom room,
+    String additionalCostId,
+  ) => room.additionalCostStatuses
+      .where((status) => status.additionalCostId == additionalCostId)
+      .firstOrNull;
+
+  bool _canActOnAdditionalCost(
+    ChatRoom room,
+    ChatMessage message,
+    _AdditionalCostActionIntent intent,
+  ) {
+    final cost = message.additionalCost;
+    final pending = room.pendingAdditionalCost;
+    if (room.bookingId != widget.bookingId ||
+        !_isUuid(room.bookingId) ||
+        room.conversationId == null ||
+        !_isUuid(room.conversationId!) ||
+        room.bookingStatus != 'accepted' &&
+            room.bookingStatus != 'in_progress' ||
+        message.type != ChatMessageType.additionalCost ||
+        !_isUuid(message.id) ||
+        cost == null ||
+        !_isUuid(cost.additionalCostId) ||
+        !cost.isPending ||
+        pending == null ||
+        !pending.isPending ||
+        pending.additionalCostId != cost.additionalCostId ||
+        (cost.bookingId != null && cost.bookingId != widget.bookingId) ||
+        (cost.messageId != null && cost.messageId != message.id) ||
+        pending.sequenceNumber != cost.sequenceNumber ||
+        pending.description != cost.description ||
+        pending.amount != cost.amount ||
+        pending.totalBefore != cost.totalBefore ||
+        pending.totalAfter != cost.totalAfter ||
+        (pending.bookingId != null && pending.bookingId != widget.bookingId) ||
+        room.originalAmount == null ||
+        room.originalAmount! < 1 ||
+        room.originalAmount! > 999999 ||
+        room.approvedAdditionalAmount == null ||
+        room.approvedAdditionalAmount! < 0 ||
+        room.approvedAdditionalAmount! > 999999 ||
+        room.totalAgreedAmount == null ||
+        room.totalAgreedAmount! < 1 ||
+        room.totalAgreedAmount! > 999999 ||
+        room.totalAgreedAmount != cost.totalBefore ||
+        room.originalAmount! + room.approvedAdditionalAmount! !=
+            room.totalAgreedAmount ||
+        cost.amount < 1 ||
+        cost.totalAfter != cost.totalBefore + cost.amount) {
+      return false;
+    }
+    final snapshot = _additionalCostStatusFor(room, cost.additionalCostId);
+    if (snapshot == null ||
+        snapshot.status != BookingAdditionalCostStatus.pending ||
+        snapshot.cancelReasonValue != null ||
+        snapshot.respondedAt != null) {
+      return false;
+    }
+    final isTechnicianAction = intent == _AdditionalCostActionIntent.withdraw;
+    if (isTechnicianAction) {
+      return widget.role == ChatRoomRole.technician && message.isMine;
+    }
+    return widget.role == ChatRoomRole.customer &&
+        !message.isMine &&
+        room.canSend;
+  }
+
+  bool _additionalCostActionWasApplied(
+    ChatRoom room,
+    String additionalCostId,
+    _AdditionalCostActionIntent intent,
+  ) {
+    final snapshot = _additionalCostStatusFor(room, additionalCostId);
+    if (snapshot == null) return false;
+    return switch (intent) {
+      _AdditionalCostActionIntent.approve =>
+        snapshot.status == BookingAdditionalCostStatus.approved,
+      _AdditionalCostActionIntent.reject =>
+        snapshot.status == BookingAdditionalCostStatus.rejected,
+      _AdditionalCostActionIntent.withdraw =>
+        snapshot.status == BookingAdditionalCostStatus.cancelled &&
+            snapshot.cancelReason ==
+                BookingAdditionalCostCancelReason.technicianWithdrawn,
+    };
+  }
+
+  Future<void> _confirmAdditionalCostAction(
+    ChatRoom room,
+    ChatMessage message,
+    _AdditionalCostActionIntent intent,
+  ) async {
+    final cost = message.additionalCost;
+    if (_additionalCostActionDialogOpen ||
+        _additionalCostActionInFlight ||
+        cost == null ||
+        !_canActOnAdditionalCost(room, message, intent)) {
+      return;
+    }
+    _additionalCostActionDialogOpen = true;
+    try {
+      final completed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          var submitting = false;
+          String? errorText;
+          return StatefulBuilder(
+            builder: (context, setDialogState) => PopScope(
+              canPop: !submitting,
+              child: AlertDialog(
+                key: ValueKey('additionalCostDialog:${intent.name}'),
+                scrollable: true,
+                title: Text(_additionalCostDialogTitle(intent)),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (intent == _AdditionalCostActionIntent.approve) ...[
+                      _AdditionalCostDialogAmount(
+                        label: 'ราคาที่ตกลงปัจจุบัน',
+                        amount: cost.totalBefore,
+                      ),
+                      _AdditionalCostDialogAmount(
+                        label: 'ค่าใช้จ่ายเพิ่มเติม',
+                        amount: cost.amount,
+                      ),
+                      _AdditionalCostDialogAmount(
+                        label: 'ยอดรวมหลังอนุมัติ',
+                        amount: cost.totalAfter,
+                        emphasized: true,
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'เมื่ออนุมัติแล้ว ค่าใช้จ่ายเพิ่มเติมจะถูกรวมกับราคาที่ตกลงไว้',
+                      ),
+                    ] else if (intent ==
+                        _AdditionalCostActionIntent.reject) ...[
+                      const Text(
+                        'คุณต้องการปฏิเสธค่าใช้จ่ายเพิ่มเติมนี้หรือไม่ ราคาที่ตกลงไว้เดิมจะยังคงเดิม',
+                      ),
+                      const SizedBox(height: 10),
+                      _AdditionalCostDialogAmount(
+                        label: 'ค่าใช้จ่ายเพิ่มเติมที่ปฏิเสธ',
+                        amount: cost.amount,
+                      ),
+                    ] else
+                      const Text(
+                        'คุณต้องการถอนรายการนี้หรือไม่ คุณสามารถเสนอค่าใช้จ่ายเพิ่มเติมใหม่ได้ภายหลัง',
+                      ),
+                    if (errorText != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        errorText!,
+                        key: const ValueKey('additionalCostActionError'),
+                        style: const TextStyle(color: AppColors.error),
+                      ),
+                    ],
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: submitting
+                        ? null
+                        : () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('ย้อนกลับ'),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('confirmAdditionalCostAction'),
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              submitting = true;
+                              errorText = null;
+                            });
+                            _additionalCostActionInFlight = true;
+                            _actingAdditionalCostId = cost.additionalCostId;
+                            if (mounted) setState(() {});
+                            final error = await _performAdditionalCostAction(
+                              message: message,
+                              intent: intent,
+                            );
+                            _additionalCostActionInFlight = false;
+                            _actingAdditionalCostId = null;
+                            if (!dialogContext.mounted) return;
+                            if (error == null) {
+                              Navigator.of(dialogContext).pop(true);
+                            } else {
+                              setDialogState(() {
+                                submitting = false;
+                                errorText = error;
+                              });
+                            }
+                            if (mounted) setState(() {});
+                          },
+                    child: submitting
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(_additionalCostConfirmLabel(intent)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+      if (completed == true && mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(_additionalCostSuccessMessage(intent))),
+          );
+      }
+    } finally {
+      _additionalCostActionDialogOpen = false;
+      _additionalCostActionInFlight = false;
+      _actingAdditionalCostId = null;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<String?> _performAdditionalCostAction({
+    required ChatMessage message,
+    required _AdditionalCostActionIntent intent,
+  }) async {
+    final cost = message.additionalCost;
+    if (cost == null) return 'รายการนี้ไม่พร้อมดำเนินการแล้ว';
+    final current = await _loadLatestRoomForQuotation();
+    if (!mounted) return 'สถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+    if (current == null) {
+      return 'ตรวจสอบสถานะงานไม่ได้ กรุณาลองอีกครั้ง';
+    }
+    setState(() => _roomOverride = current);
+
+    if (_additionalCostActionWasApplied(
+      current,
+      cost.additionalCostId,
+      intent,
+    )) {
+      _invalidateQuotationViews();
+      await _refreshRoom(silent: true);
+      return null;
+    }
+    if (!_canActOnAdditionalCost(current, message, intent)) {
+      await _refreshRoom(silent: true);
+      return 'รายการหรือสถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+    }
+
+    final statusRevision = _bookingStatusRevision;
+    try {
+      final response = intent == _AdditionalCostActionIntent.withdraw
+          ? await ref
+                .read(bookingAdditionalCostRepositoryProvider)
+                .withdraw(
+                  bookingId: widget.bookingId,
+                  additionalCostId: cost.additionalCostId,
+                )
+          : await ref
+                .read(bookingAdditionalCostRepositoryProvider)
+                .respond(
+                  bookingId: widget.bookingId,
+                  additionalCostId: cost.additionalCostId,
+                  action: intent == _AdditionalCostActionIntent.approve
+                      ? BookingAdditionalCostAction.approve
+                      : BookingAdditionalCostAction.reject,
+                );
+      if (!mounted) return null;
+      final validResponse =
+          response.additionalCostId == cost.additionalCostId &&
+          response.bookingId == widget.bookingId &&
+          response.sequenceNumber == cost.sequenceNumber &&
+          response.description == cost.description &&
+          response.amount == cost.amount &&
+          response.totalBefore == cost.totalBefore &&
+          response.totalAfter == cost.totalAfter &&
+          _responseMatchesAdditionalCostIntent(response, intent);
+      if (!validResponse || statusRevision != _bookingStatusRevision) {
+        final latest = await _loadLatestRoomForQuotation();
+        if (!mounted) return null;
+        if (latest != null) setState(() => _roomOverride = latest);
+        if (latest != null &&
+            _additionalCostActionWasApplied(
+              latest,
+              cost.additionalCostId,
+              intent,
+            )) {
+          _invalidateQuotationViews();
+          await _refreshRoom(silent: true);
+          return null;
+        }
+        await _refreshRoom(silent: true);
+        return 'ข้อมูลรายการเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+      }
+      _invalidateQuotationViews();
+      await _refreshRoom(silent: true);
+      return null;
+    } on BookingAdditionalCostFailure catch (failure) {
+      final latest = await _loadLatestRoomForQuotation();
+      if (!mounted) return 'สถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+      if (latest != null) setState(() => _roomOverride = latest);
+      if (latest != null &&
+          _additionalCostActionWasApplied(
+            latest,
+            cost.additionalCostId,
+            intent,
+          )) {
+        _invalidateQuotationViews();
+        await _refreshRoom(silent: true);
+        return null;
+      }
+      if (latest == null || !_canActOnAdditionalCost(latest, message, intent)) {
+        await _refreshRoom(silent: true);
+        return 'รายการหรือสถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+      }
+      return switch (failure.kind) {
+        BookingAdditionalCostFailureKind.network ||
+        BookingAdditionalCostFailureKind.unknown =>
+          'ตรวจสอบผลการดำเนินการไม่ได้ กรุณาลองอีกครั้ง',
+        BookingAdditionalCostFailureKind.permissionOrStale =>
+          'ไม่สามารถดำเนินการกับรายการนี้ได้ในสถานะปัจจุบัน',
+        BookingAdditionalCostFailureKind.conflict =>
+          'รายการนี้ได้รับการดำเนินการแล้ว กรุณาตรวจสอบข้อมูลล่าสุด',
+        BookingAdditionalCostFailureKind.invalidInput =>
+          'ข้อมูลรายการไม่ถูกต้อง กรุณาตรวจสอบข้อมูลล่าสุด',
+      };
+    } catch (_) {
+      final latest = await _loadLatestRoomForQuotation();
+      if (!mounted) return 'สถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+      if (latest != null) setState(() => _roomOverride = latest);
+      if (latest != null &&
+          _additionalCostActionWasApplied(
+            latest,
+            cost.additionalCostId,
+            intent,
+          )) {
+        _invalidateQuotationViews();
+        await _refreshRoom(silent: true);
+        return null;
+      }
+      if (latest == null || !_canActOnAdditionalCost(latest, message, intent)) {
+        await _refreshRoom(silent: true);
+        return 'รายการหรือสถานะงานเปลี่ยนแล้ว กรุณาตรวจสอบข้อมูลล่าสุด';
+      }
+      return 'ตรวจสอบผลการดำเนินการไม่ได้ กรุณาลองอีกครั้ง';
+    }
+  }
+
+  bool _responseMatchesAdditionalCostIntent(
+    BookingAdditionalCost response,
+    _AdditionalCostActionIntent intent,
+  ) => switch (intent) {
+    _AdditionalCostActionIntent.approve =>
+      response.status == BookingAdditionalCostStatus.approved &&
+          response.cancelReasonValue == null,
+    _AdditionalCostActionIntent.reject =>
+      response.status == BookingAdditionalCostStatus.rejected &&
+          response.cancelReasonValue == null,
+    _AdditionalCostActionIntent.withdraw =>
+      response.status == BookingAdditionalCostStatus.cancelled &&
+          response.cancelReason ==
+              BookingAdditionalCostCancelReason.technicianWithdrawn,
+  };
 
   BookingQuotationStatusSnapshot? _quotationStatusFor(
     ChatRoom room,
@@ -1857,19 +2299,27 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                                   )
                                   .firstOrNull
                                   ?.status;
-                        final additionalCostStatus =
+                        final additionalCostStatusSnapshot =
                             message.additionalCost == null
                             ? null
-                            : room.additionalCostStatuses
-                                  .where(
-                                    (item) =>
-                                        item.additionalCostId ==
-                                        message
-                                            .additionalCost!
-                                            .additionalCostId,
-                                  )
-                                  .firstOrNull
-                                  ?.status;
+                            : _additionalCostStatusFor(
+                                room,
+                                message.additionalCost!.additionalCostId,
+                              );
+                        final additionalCostStatus =
+                            additionalCostStatusSnapshot?.status;
+                        final showAdditionalCostCustomerActions =
+                            _canActOnAdditionalCost(
+                              room,
+                              message,
+                              _AdditionalCostActionIntent.approve,
+                            );
+                        final showAdditionalCostTechnicianWithdrawal =
+                            _canActOnAdditionalCost(
+                              room,
+                              message,
+                              _AdditionalCostActionIntent.withdraw,
+                            );
                         final messageKey = _messageKeys.putIfAbsent(
                           message.id,
                           GlobalKey.new,
@@ -1886,6 +2336,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                             quotationExpanded: _expandedQuotationMessageIds
                                 .contains(message.id),
                             additionalCostStatus: additionalCostStatus,
+                            additionalCostStatusSnapshot:
+                                additionalCostStatusSnapshot,
                             additionalCostExpanded:
                                 _expandedAdditionalCostMessageIds.contains(
                                   message.id,
@@ -1912,6 +2364,32 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                                 }
                               });
                             },
+                            showAdditionalCostCustomerActions:
+                                showAdditionalCostCustomerActions,
+                            showAdditionalCostTechnicianWithdrawal:
+                                showAdditionalCostTechnicianWithdrawal,
+                            additionalCostActionsBusy:
+                                _additionalCostActionInFlight &&
+                                message.additionalCost?.additionalCostId ==
+                                    _actingAdditionalCostId,
+                            onApproveAdditionalCost: () =>
+                                _confirmAdditionalCostAction(
+                                  room,
+                                  message,
+                                  _AdditionalCostActionIntent.approve,
+                                ),
+                            onRejectAdditionalCost: () =>
+                                _confirmAdditionalCostAction(
+                                  room,
+                                  message,
+                                  _AdditionalCostActionIntent.reject,
+                                ),
+                            onWithdrawAdditionalCost: () =>
+                                _confirmAdditionalCostAction(
+                                  room,
+                                  message,
+                                  _AdditionalCostActionIntent.withdraw,
+                                ),
                             isTechnicianViewer:
                                 widget.role == ChatRoomRole.technician,
                             showCustomerActions: _canRespondToQuotation(
@@ -2403,9 +2881,16 @@ class _MessageBubble extends StatelessWidget {
     required this.messageId,
     required this.quotationExpanded,
     required this.additionalCostStatus,
+    required this.additionalCostStatusSnapshot,
     required this.additionalCostExpanded,
     required this.onToggleQuotationDescription,
     required this.onToggleAdditionalCostDescription,
+    required this.showAdditionalCostCustomerActions,
+    required this.showAdditionalCostTechnicianWithdrawal,
+    required this.additionalCostActionsBusy,
+    required this.onApproveAdditionalCost,
+    required this.onRejectAdditionalCost,
+    required this.onWithdrawAdditionalCost,
     required this.isTechnicianViewer,
     required this.showCustomerActions,
     required this.quotationActionsBusy,
@@ -2422,9 +2907,16 @@ class _MessageBubble extends StatelessWidget {
   final String messageId;
   final bool quotationExpanded;
   final BookingAdditionalCostStatus? additionalCostStatus;
+  final BookingAdditionalCostStatusSnapshot? additionalCostStatusSnapshot;
   final bool additionalCostExpanded;
   final VoidCallback onToggleQuotationDescription;
   final VoidCallback onToggleAdditionalCostDescription;
+  final bool showAdditionalCostCustomerActions;
+  final bool showAdditionalCostTechnicianWithdrawal;
+  final bool additionalCostActionsBusy;
+  final VoidCallback onApproveAdditionalCost;
+  final VoidCallback onRejectAdditionalCost;
+  final VoidCallback onWithdrawAdditionalCost;
   final bool isTechnicianViewer;
   final bool showCustomerActions;
   final bool quotationActionsBusy;
@@ -2495,6 +2987,13 @@ class _MessageBubble extends StatelessWidget {
         expanded: additionalCostExpanded,
         onToggleExpanded: onToggleAdditionalCostDescription,
         statusOverride: additionalCostStatus,
+        cancelReasonOverride: additionalCostStatusSnapshot?.cancelReason,
+        showCustomerActions: showAdditionalCostCustomerActions,
+        showTechnicianWithdrawal: showAdditionalCostTechnicianWithdrawal,
+        actionsBusy: additionalCostActionsBusy,
+        onApprove: onApproveAdditionalCost,
+        onReject: onRejectAdditionalCost,
+        onWithdraw: onWithdrawAdditionalCost,
       );
     } else {
       messageContent = Container(

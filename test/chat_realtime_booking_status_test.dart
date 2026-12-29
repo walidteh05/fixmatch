@@ -48,6 +48,44 @@ void main() {
     });
   });
 
+  group('additional cost broadcast validation', () {
+    test('accepts the private booking cost broadcast envelope', () {
+      final change = SupabaseChatRealtimeService.parseBookingCostBroadcast(
+        const {
+          'event': 'booking_cost_changed',
+          'payload': {'booking_id': 'AA100000-0000-4000-8000-000000000001'},
+        },
+      );
+      expect(change?.table, ChatRealtimeTable.bookingStatus);
+      expect(change?.operation, ChatRealtimeOperation.costChanged);
+      expect(change?.bookingId, 'aa100000-0000-4000-8000-000000000001');
+    });
+
+    test('rejects invalid, missing and unrelated event data', () {
+      expect(
+        SupabaseChatRealtimeService.parseBookingCostBroadcast(const {
+          'event': 'booking_status_changed',
+          'payload': {'booking_id': 'aa100000-0000-4000-8000-000000000001'},
+        }),
+        isNull,
+      );
+      expect(
+        SupabaseChatRealtimeService.parseBookingCostBroadcast(const {
+          'event': 'booking_cost_changed',
+          'payload': {'booking_id': 'not-a-uuid'},
+        }),
+        isNull,
+      );
+      expect(
+        SupabaseChatRealtimeService.parseBookingCostBroadcast(const {
+          'event': 'booking_cost_changed',
+          'payload': <String, Object?>{'booking_id': null},
+        }),
+        isNull,
+      );
+    });
+  });
+
   group('booking broadcast diagnostic sanitization', () {
     test('uses a private account-scoped channel topic', () {
       expect(bookingStatusChannelIsPrivate, isTrue);

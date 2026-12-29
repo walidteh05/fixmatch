@@ -95,20 +95,36 @@ class _BookingAdditionalCostBottomSheetState
 
   String? get _amountError {
     if (!_amountTouched) return null;
+    if (_amountController.text.trim().isEmpty) {
+      return 'กรุณากรอกจำนวนเงินเป็นจำนวนเต็มตั้งแต่ 1 บาท';
+    }
     final amount = _amount;
     if (amount == null || amount < 1 || amount > 999999) {
-      return 'กรุณากรอกจำนวนเงินบาทเป็นจำนวนเต็มตั้งแต่ 1 บาท';
+      return 'กรุณากรอกจำนวนเงินเป็นจำนวนเต็มตั้งแต่ 1 บาท';
     }
     final total = widget.currentTotal.value;
     if (!widget.retryPending.value &&
         (total == null || total + amount > 999999)) {
-      return 'ยอดรวมหลังอนุมัติต้องไม่เกิน 999,999 บาท';
+      return 'ยอดรวมต้องไม่เกิน 999,999 บาท';
     }
     return null;
   }
 
   bool get _valid =>
       (widget.canSubmit.value || widget.retryPending.value) && _draft != null;
+
+  String get _previewText {
+    final amount = _amount;
+    if (!_amountTouched || amount == null || amount < 1 || amount > 999999) {
+      return '—';
+    }
+    final total = widget.currentTotal.value;
+    if (total == null ||
+        (!widget.retryPending.value && total + amount > 999999)) {
+      return '—';
+    }
+    return '฿${_formatAmount(total + amount)}';
+  }
 
   @override
   void dispose() {
@@ -285,9 +301,7 @@ class _BookingAdditionalCostBottomSheetState
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _previewTotal == null
-                        ? 'ยอดรวมเกิน 999,999 บาท หรือกรอกจำนวนเงินให้ถูกต้อง'
-                        : '฿${_formatAmount(_previewTotal!)}',
+                    _previewText,
                     key: const ValueKey('additionalCostProjectedTotal'),
                     style: TextStyle(
                       color: _previewTotal == null

@@ -79,6 +79,73 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'resolved cards use status-specific totals and cancellation reason',
+    (tester) async {
+      Future<void> pumpCost(
+        BookingAdditionalCost cost, {
+        BookingAdditionalCostStatus? status,
+        BookingAdditionalCostCancelReason? cancelReason,
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BookingAdditionalCostCard(
+                additionalCost: cost,
+                isTechnicianViewer: false,
+                messageId: 'status-card',
+                expanded: false,
+                onToggleExpanded: () {},
+                statusOverride: status,
+                cancelReasonOverride: cancelReason,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpCost(
+        _cost(status: 'pending'),
+        status: BookingAdditionalCostStatus.pending,
+      );
+      expect(find.text('ยอดรวมหากอนุมัติ'), findsOneWidget);
+      expect(find.text('อนุมัติค่าใช้จ่าย'), findsNothing);
+
+      await pumpCost(
+        _cost(status: 'pending'),
+        status: BookingAdditionalCostStatus.approved,
+      );
+      expect(find.text('อนุมัติแล้ว'), findsOneWidget);
+      expect(find.text('ยอดรวมหลังอนุมัติ'), findsOneWidget);
+
+      await pumpCost(
+        _cost(status: 'pending'),
+        status: BookingAdditionalCostStatus.rejected,
+      );
+      expect(find.text('ลูกค้าปฏิเสธแล้ว'), findsOneWidget);
+      expect(find.text('ยอดรวมที่เสนอไว้'), findsOneWidget);
+      expect(find.text('ปฏิเสธ'), findsNothing);
+
+      await pumpCost(
+        _cost(status: 'pending'),
+        status: BookingAdditionalCostStatus.cancelled,
+        cancelReason: BookingAdditionalCostCancelReason.technicianWithdrawn,
+      );
+      expect(find.text('ช่างถอนรายการแล้ว'), findsOneWidget);
+      expect(find.text('ยอดรวมที่เสนอไว้'), findsOneWidget);
+      expect(find.byType(OutlinedButton), findsNothing);
+
+      await pumpCost(
+        _cost(status: 'pending'),
+        status: BookingAdditionalCostStatus.cancelled,
+        cancelReason: BookingAdditionalCostCancelReason.bookingCancelled,
+      );
+      expect(find.text('ยกเลิกตามการจอง'), findsOneWidget);
+      expect(find.text('ยอดรวมที่เสนอไว้'), findsOneWidget);
+    },
+  );
 }
 
 BookingAdditionalCost _cost({

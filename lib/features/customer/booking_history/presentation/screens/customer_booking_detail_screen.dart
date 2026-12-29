@@ -12,6 +12,8 @@ import '../../../../../app/router/app_routes.dart';
 import '../../../../../app/theme/app_colors.dart';
 import '../../../../../app/theme/app_text_styles.dart';
 import '../../../../auth/application/auth_providers.dart';
+import '../../../../chat/application/chat_providers.dart';
+import '../../../../chat/data/chat_realtime_service.dart';
 import '../../application/customer_booking_history_providers.dart';
 import '../../data/customer_booking_images_repository.dart';
 import '../../domain/customer_booking_history_models.dart';
@@ -31,9 +33,64 @@ class CustomerBookingDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomerBookingDetailScreenState
-    extends ConsumerState<CustomerBookingDetailScreen> {
+    extends ConsumerState<CustomerBookingDetailScreen>
+    with WidgetsBindingObserver {
   bool _submitting = false;
   bool _openingChat = false;
+  ChatRealtimeSubscription? _bookingBroadcastSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ensureBookingBroadcastSubscription();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    final subscription = _bookingBroadcastSubscription;
+    if (subscription != null) unawaited(subscription.close());
+    super.dispose();
+  }
+
+  void _ensureBookingBroadcastSubscription() {
+    if (_bookingBroadcastSubscription != null || !mounted) return;
+    _bookingBroadcastSubscription = ref
+        .read(chatRealtimeServiceProvider)
+        .subscribeBookingStatus(
+          onChange: (change) {
+            if (!mounted ||
+                change.table != ChatRealtimeTable.bookingStatus ||
+                (change.operation != ChatRealtimeOperation.statusChanged &&
+                    change.operation != ChatRealtimeOperation.costChanged) ||
+                change.bookingId?.toLowerCase() !=
+                    widget.bookingId.toLowerCase()) {
+              return;
+            }
+            _refreshBookingCostData();
+          },
+          onConnection: (connected) {
+            if (connected && mounted) _refreshBookingCostData();
+          },
+        );
+  }
+
+  void _refreshBookingCostData() {
+    if (!mounted) return;
+    ref.invalidate(customerBookingDetailProvider(widget.bookingId));
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
+      ref.invalidate(customerBookingHistoryProvider(user.id));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    _ensureBookingBroadcastSubscription();
+    _refreshBookingCostData();
+  }
 
   Future<void> _openChatRoom() async {
     if (_openingChat || !mounted) return;
