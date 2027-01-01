@@ -5,8 +5,8 @@
 
 ## จุดส่งต่องาน
 
-**Phase 10.2.3 · Review & Rating with Photos** เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13 ยังรอทดสอบสิทธิ์จริง Phase 10.3 Flutter Data Layer ยังไม่เริ่ม
-ตรวจ local บน main ที่ `899a52a` ซึ่งเป็น commit ชุดทดสอบ Phase 09.12.1
+**Phase 10.3 · Flutter Review Data Layer** เพิ่มโมเดล Repository และ Riverpod providers แล้ว ยังไม่ได้เริ่ม UI Phase 10.4 และยังรอทดสอบสิทธิ์จริง
+ฐานก่อนแก้บน main ที่ `743d538` เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13
 
 | ระดับหลักฐาน | สิ่งที่ทราบ |
 |---|---|
@@ -61,6 +61,8 @@ Phase 09.12.1 เสร็จเฉพาะ automated regression เจ้า�
 ### Phase 10 · Review & Rating with Photos
 
 - Phase 10.1 ตรวจ source และ SQL ในเครื่องเสร็จแล้ว
+- Phase 10.3 ดู `lib/features/reviews/` และ `test/review_data_layer_test.dart` ใช้ RPC รีวิว 5 ตัวและ Storage แยกจาก Marketplace ที่ยังใช้ v2 ผล local ผ่าน flutter analyze, targeted 10/10 และ flutter test 419/419 ใช้ข้อมูลจำลองสำหรับรีวิว
+- ก่อนจองรูป ใช้ ReviewPhoto.prepare แปลงภาพนิ่งเป็น PNG จากพิกเซล ด้านยาวไม่เกิน 2048 px ตรวจขนาดก่อนและหลังแปลง เรียก slot จากไฟล์ที่แปลงแล้ว ทดสอบ EXIF/GPS และการหมุนภาพจากกล้องจริงเพิ่มเติม โหลด draft ล่าสุดเมื่อ retry และอย่าตีความผล null ว่ามีสิทธิ์เขียน
 - Phase 10.2.1 ผล [preflight](../supabase/drafts/phase_10_2_1_review_preflight.sql) ก่อนติดตั้งพบ marketplace v2 และคู่จองที่ ID อาจเป็น null ขณะนั้นยังไม่มีระบบรีวิว
 - Phase 10.2.2 เจ้าของยืนยันการสร้าง private bucket `review-images` และผล [dry run ฉบับแก้ไข](../supabase/drafts/phase_10_2_2_review_dry_run.sql) บน Supabase 26 PASS, 12 REVIEW ตรวจครบแล้ว, 0 FAIL
 - เจ้าของรัน [migration](../supabase/drafts/phase_10_2_2_review_migration.sql) สำเร็จและรายงานผล [structural verification](../supabase/drafts/phase_10_2_2_review_verification.sql) 13/13 PASS ห้ามรัน migration ซ้ำเพราะไฟล์ยัง untracked สถานะใน migration history ยังไม่ยืนยัน
