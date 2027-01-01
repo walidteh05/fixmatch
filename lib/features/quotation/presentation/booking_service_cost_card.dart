@@ -50,6 +50,39 @@ class BookingServiceCostCard extends StatefulWidget {
 
 class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
   bool _expanded = false;
+  final _expandedCosts = <String>{};
+
+  Widget _costItem(BookingAdditionalCost cost) {
+    final id = cost.additionalCostId;
+    final responded = cost.respondedAt;
+    return Column(
+      key: ValueKey('serviceCostItem:$id'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        ExpandableQuotationDescription(
+          messageId: 'cost-$id',
+          description: cost.description.trim(),
+          expanded: _expandedCosts.contains(id),
+          onToggle: () => setState(() {
+            if (!_expandedCosts.add(id)) _expandedCosts.remove(id);
+          }),
+        ),
+        Text(
+          '+฿${_formatBaht(cost.amount)}',
+          style: AppTextStyles.headingSmall,
+        ),
+        if (responded != null &&
+            (cost.createdAt == null || !responded.isBefore(cost.createdAt!)))
+          Text(
+            'อนุมัติเมื่อ ${formatCustomerBookingDateTime(responded)}',
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +98,35 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
     final cancelled = widget.bookingStatus == 'cancelled';
     final statusColor = cancelled ? AppColors.textSecondary : AppColors.success;
     final formatterDescription = accepted.description.trim();
+    final summary = widget.additionalCostSummary;
+    final total = summary.totalAgreedAmount;
+    final extra = summary.approvedAdditionalAmount;
+    final valid =
+        summary.originalAmount == accepted.totalAmount &&
+        extra != null &&
+        extra >= 0 &&
+        total != null &&
+        total == accepted.totalAmount + extra &&
+        total <= 999999;
+    final items =
+        summary.approvedAdditionalCosts
+            .where(
+              (item) => item.status == BookingAdditionalCostStatus.approved,
+            )
+            .toList()
+          ..sort((a, b) => a.sequenceNumber.compareTo(b.sequenceNumber));
+    // Check completeness without deriving the displayed total from snapshots.
+    final complete =
+        items.every(_validItem) &&
+        items.map((e) => e.additionalCostId).toSet().length == items.length &&
+        items.map((e) => e.sequenceNumber).toSet().length == items.length &&
+        items.fold<int>(0, (sum, e) => sum + e.amount) == extra;
+    final pending = summary.pendingAdditionalCost;
+    final active =
+        widget.bookingStatus == 'accepted' ||
+        widget.bookingStatus == 'in_progress';
     final canOfferAdditionalCost =
+        valid &&
         widget.onOfferAdditionalCost != null &&
         canOfferBookingAdditionalCost(
           bookingStatus: widget.bookingStatus,
@@ -164,7 +225,7 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
           ),
           const SizedBox(height: 15),
           Text(
-            'รายละเอียดงาน',
+            'ค่าบริการหลัก',
             style: AppTextStyles.bodyMedium.copyWith(
               color: AppColors.customerNavy,
               fontWeight: FontWeight.w600,
@@ -177,36 +238,11 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
           ),
-          const SizedBox(height: 13),
-          const Divider(height: 1, color: AppColors.border),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  cancelled ? 'ราคาที่เคยตกลง' : 'ราคาที่ตกลง',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.customerNavy,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: Text(
-                  '฿${_formatBaht(accepted.totalAmount)}',
-                  key: const ValueKey('bookingServiceCostAmount'),
-                  textAlign: TextAlign.end,
-                  softWrap: true,
-                  style: const TextStyle(
-                    color: AppColors.brand,
-                    fontSize: 26,
-                    height: 1.12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
+          const SizedBox(height: 6),
+          Text(
+            '฿${_formatBaht(accepted.totalAmount)}',
+            key: const ValueKey('bookingServiceCostAmount'),
+            style: AppTextStyles.headingSmall,
           ),
           if (accepted.acceptedAt != null) ...[
             const SizedBox(height: 9),
@@ -218,6 +254,98 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
                 color: AppColors.textSecondary,
               ),
             ),
+          ],
+          if (valid) ...[
+            if (extra > 0) ...[
+              const Divider(height: 26, color: AppColors.border),
+              if (complete) ...[
+                Text(
+                  'ค่าใช้จ่ายเพิ่มเติม (${items.length} รายการ)',
+                  style: AppTextStyles.headingSmall,
+                ),
+                for (final item in items) _costItem(item),
+              ] else ...[
+                Text(
+                  'ค่าใช้จ่ายเพิ่มเติมที่อนุมัติแล้ว',
+                  style: AppTextStyles.bodyMedium,
+                ),
+                Text(
+                  '+฿${_formatBaht(extra)}',
+                  style: AppTextStyles.headingSmall,
+                ),
+              ],
+            ],
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.brandSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    cancelled ? 'ยอดรวมที่เคยตกลง' : 'ยอดรวมที่ตกลง',
+                    style: AppTextStyles.headingSmall,
+                  ),
+                  Text(
+                    '฿${_formatBaht(total)}',
+                    key: const ValueKey('serviceCostTotal'),
+                    style: const TextStyle(
+                      color: AppColors.brand,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 26,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (active &&
+                pending != null &&
+                pending.isPending &&
+                _validItem(pending) &&
+                pending.totalBefore == total &&
+                !items.any(
+                  (item) => item.additionalCostId == pending.additionalCostId,
+                )) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.warningSurface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'รอลูกค้าอนุมัติ',
+                      style: AppTextStyles.headingSmall.copyWith(
+                        color: AppColors.warning,
+                      ),
+                    ),
+                    _costItem(pending),
+                    const Divider(height: 20),
+                    Text('ยอดรวมหากอนุมัติ', style: AppTextStyles.bodyMedium),
+                    Text(
+                      '฿${_formatBaht(pending.totalAfter)}',
+                      style: AppTextStyles.headingSmall,
+                    ),
+                    Text(
+                      'ยังไม่รวมในยอดที่ตกลง',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
           if (canOfferAdditionalCost) ...[
             const SizedBox(height: 14),
@@ -244,6 +372,17 @@ class _BookingServiceCostCardState extends State<BookingServiceCostCard> {
     );
   }
 }
+
+bool _validItem(BookingAdditionalCost item) =>
+    item.additionalCostId.trim().isNotEmpty &&
+    item.sequenceNumber > 0 &&
+    item.description.trim().isNotEmpty &&
+    item.description.trim().runes.length <= 1000 &&
+    item.cancelReasonValue == null &&
+    item.amount > 0 &&
+    item.totalBefore > 0 &&
+    item.totalAfter == item.totalBefore + item.amount &&
+    item.totalAfter <= 999999;
 
 String _formatBaht(int amount) => amount.toString().replaceAllMapped(
   RegExp(r'\B(?=(\d{3})+(?!\d))'),

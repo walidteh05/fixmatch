@@ -19,6 +19,7 @@ import 'package:fixmatch/features/customer/booking_history/domain/customer_booki
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
 import 'package:fixmatch/features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
 import 'package:fixmatch/features/quotation/domain/booking_quotation.dart';
+import 'package:fixmatch/features/quotation/domain/booking_additional_cost.dart';
 
 import 'helpers/fake_chat_realtime_service.dart';
 
@@ -38,13 +39,34 @@ void main() {
   testWidgets('customer booking detail refreshes on cost broadcast', (
     tester,
   ) async {
+    const quote = BookingQuotation(
+      quotationId: 'q',
+      revisionNumber: 1,
+      description: 'งานหลัก',
+      totalAmount: 200,
+      status: QuotationStatus.accepted,
+    );
     final repository = _FakeHistoryRepository([
-      _booking(_pendingId, CustomerBookingStatus.accepted),
+      _booking(
+        _pendingId,
+        CustomerBookingStatus.accepted,
+        acceptedQuotation: quote,
+      ),
     ]);
     final realtime = FakeChatRealtimeService();
     await tester.pumpWidget(_customerDetailApp(repository, realtime: realtime));
     await tester.pumpAndSettle();
     final initialDetailCalls = repository.detailCalls;
+    expect(find.text('งานหลัก'), findsOneWidget);
+    expect(find.text('฿700'), findsNothing);
+    repository.bookings[0] = repository.bookings.first.withBookingDetails(
+      acceptedQuotation: quote,
+      additionalCostSummary: const BookingAdditionalCostSummary(
+        originalAmount: 200,
+        approvedAdditionalAmount: 500,
+        totalAgreedAmount: 700,
+      ),
+    );
 
     realtime.emitBookingBroadcast(
       const ChatRealtimeChange(
@@ -55,6 +77,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(repository.detailCalls, greaterThan(initialDetailCalls));
+    expect(find.text('฿700'), findsOneWidget);
+    expect(find.text('+฿500'), findsOneWidget);
     final subscription = realtime.bookingStatus!;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -101,7 +125,7 @@ void main() {
       );
       if (status == CustomerBookingStatus.cancelled) {
         expect(
-          find.descendant(of: costCard, matching: find.text('ราคาที่เคยตกลง')),
+          find.descendant(of: costCard, matching: find.text('ค่าบริการหลัก')),
           findsOneWidget,
         );
         expect(
@@ -114,7 +138,7 @@ void main() {
         );
       } else {
         expect(
-          find.descendant(of: costCard, matching: find.text('ราคาที่ตกลง')),
+          find.descendant(of: costCard, matching: find.text('ค่าบริการหลัก')),
           findsOneWidget,
         );
       }

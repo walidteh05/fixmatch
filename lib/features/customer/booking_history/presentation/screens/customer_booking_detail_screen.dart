@@ -374,6 +374,7 @@ class _BookingDetails extends StatelessWidget {
                   BookingServiceCostCard(
                     bookingStatus: booking.status.databaseValue,
                     quotation: booking.acceptedQuotation,
+                    additionalCostSummary: booking.additionalCostSummary,
                   ),
                 ],
                 const SizedBox(height: 12),

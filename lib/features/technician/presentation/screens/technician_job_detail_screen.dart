@@ -291,11 +291,22 @@ class _TechnicianJobDetailScreenState
     );
   }
 
+  bool get _canCompleteNow {
+    final detail = ref.read(technicianJobDetailProvider(widget.bookingId));
+    final job = detail.asData?.value ?? _lastKnownJob;
+    return !detail.isLoading &&
+        job != null &&
+        (_serverConfirmedStatus ?? job.status) ==
+            TechnicianJobStatus.inProgress &&
+        !_hasPendingCost(job);
+  }
+
   Future<void> _confirmTransition({
     required String userId,
     required TechnicianJobStatus target,
   }) async {
     if (_submitting || _dialogOpen) return;
+    if (target == TechnicianJobStatus.completed && !_canCompleteNow) return;
     _dialogOpen = true;
     final start = target == TechnicianJobStatus.inProgress;
     bool? confirmed;
@@ -339,6 +350,8 @@ class _TechnicianJobDetailScreenState
     TechnicianRejectionReason? reason,
   }) async {
     if (_submitting || target == TechnicianJobStatus.accepted) return;
+    // A cost broadcast can refresh the job while confirmation is open.
+    if (target == TechnicianJobStatus.completed && !_canCompleteNow) return;
     _lastKnownJob ??= ref
         .read(technicianJobDetailProvider(widget.bookingId))
         .asData
@@ -1200,6 +1213,9 @@ String? _reasonMessage(TechnicianJobDetail job) {
   };
 }
 
+bool _hasPendingCost(TechnicianJobDetail job) =>
+    job.additionalCostSummary.pendingAdditionalCost?.isPending == true;
+
 class _StickyActions extends StatelessWidget {
   const _StickyActions({
     required this.job,
@@ -1225,6 +1241,8 @@ class _StickyActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final blocked =
+        status == TechnicianJobStatus.inProgress && _hasPendingCost(job);
     final buttons = switch (status) {
       TechnicianJobStatus.pending => [
         Expanded(
@@ -1311,7 +1329,7 @@ class _StickyActions extends StatelessWidget {
         Expanded(
           child: FilledButton.icon(
             key: const ValueKey('completeTechnicianWork'),
-            onPressed: submitting ? null : onComplete,
+            onPressed: submitting || blocked ? null : onComplete,
             icon: submitting
                 ? const SizedBox.square(
                     dimension: 18,
@@ -1347,7 +1365,53 @@ class _StickyActions extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [Row(children: buttons)],
+            children: [
+              if (blocked) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        size: 18,
+                        color: AppColors.warning,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'มีค่าใช้จ่ายเพิ่มเติมรอลูกค้าอนุมัติ',
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: AppColors.warning,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'กรุณารอให้ลูกค้าตอบกลับหรือถอนรายการก่อนปิดงาน',
+                              style: AppTextStyles.bodySmall.copyWith(
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Row(children: buttons),
+            ],
           ),
         ),
       ),

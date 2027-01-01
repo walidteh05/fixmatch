@@ -40,11 +40,34 @@ void main() {
   testWidgets('technician job detail refreshes on cost broadcast', (
     tester,
   ) async {
+    _setTallViewport(tester);
+    const quote = BookingQuotation(
+      quotationId: 'q',
+      revisionNumber: 1,
+      description: 'งานหลัก',
+      totalAmount: 200,
+      status: QuotationStatus.accepted,
+    );
     final repository = _FakeRepository()..status = TechnicianJobStatus.accepted;
+    repository.detail = _detail(
+      status: TechnicianJobStatus.accepted,
+      acceptedQuotation: quote,
+    );
     final realtime = FakeChatRealtimeService();
     await tester.pumpWidget(_detailApp(repository, realtime: realtime));
     await tester.pumpAndSettle();
     final initialDetailCalls = repository.detailCalls;
+    expect(find.text('งานหลัก'), findsOneWidget);
+    expect(find.text('฿700'), findsNothing);
+    repository.detail = _detail(
+      status: TechnicianJobStatus.accepted,
+      acceptedQuotation: quote,
+      additionalCostSummary: const BookingAdditionalCostSummary(
+        originalAmount: 200,
+        approvedAdditionalAmount: 500,
+        totalAgreedAmount: 700,
+      ),
+    );
 
     realtime.emitBookingBroadcast(
       const ChatRealtimeChange(
@@ -55,6 +78,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(repository.detailCalls, greaterThan(initialDetailCalls));
+    expect(find.text('฿700'), findsOneWidget);
+    expect(find.text('+฿500'), findsOneWidget);
     final subscription = realtime.bookingStatus!;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
@@ -98,7 +123,10 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: acceptedCostCard, matching: find.text('ราคาที่ตกลง')),
+      find.descendant(
+        of: acceptedCostCard,
+        matching: find.text('ค่าบริการหลัก'),
+      ),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -122,7 +150,7 @@ void main() {
     expect(
       find.descendant(
         of: cancelledCostCard,
-        matching: find.text('ราคาที่เคยตกลง'),
+        matching: find.text('ค่าบริการหลัก'),
       ),
       findsOneWidget,
     );
@@ -697,6 +725,108 @@ void main() {
     expect(find.text('พรุ่งนี้'), findsOneWidget);
   });
 
+  const warning = 'มีค่าใช้จ่ายเพิ่มเติมรอลูกค้าอนุมัติ';
+  final finish = find.byKey(const ValueKey('completeTechnicianWork'));
+
+  testWidgets(
+    'pending cost disables completion on narrow screens with large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _FakeRepository()
+        ..status = TechnicianJobStatus.inProgress
+        ..detail = _costJob(pending: true);
+      await tester.pumpWidget(_detailApp(repository));
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+      expect(
+        find.text('กรุณารอให้ลูกค้าตอบกลับหรือถอนรายการก่อนปิดงาน'),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(finish).onPressed, isNull);
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(repository.transitionCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('pending cost allows starting work but blocks finishing it', (
+    tester,
+  ) async {
+    final repository = _FakeRepository()
+      ..status = TechnicianJobStatus.accepted
+      ..detail = _costJob(pending: true);
+    await tester.pumpWidget(_detailApp(repository));
+    await tester.pumpAndSettle();
+    expect(find.text(warning), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('startTechnicianWork')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirmStartTechnicianWork')));
+    await tester.pumpAndSettle();
+    expect(repository.transitionTarget, TechnicianJobStatus.inProgress);
+    expect(tester.widget<FilledButton>(finish).onPressed, isNull);
+    expect(find.text(warning), findsOneWidget);
+  });
+
+  testWidgets(
+    'cost refresh blocks stale confirmation and restores completion after resolution',
+    (tester) async {
+      _setTallViewport(tester);
+      final realtime = FakeChatRealtimeService();
+      final repository = _FakeRepository()
+        ..status = TechnicianJobStatus.inProgress
+        ..detail = _costJob(pending: false);
+      await tester.pumpWidget(_detailApp(repository, realtime: realtime));
+      await tester.pumpAndSettle();
+      Future<void> refresh({
+        required bool pending,
+        bool approved = false,
+      }) async {
+        repository.detail = _costJob(pending: pending, approved: approved);
+        realtime.emitBookingBroadcast(
+          const ChatRealtimeChange(
+            table: ChatRealtimeTable.bookingStatus,
+            operation: ChatRealtimeOperation.costChanged,
+            bookingId: _bookingId,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final staleCallback = tester.widget<FilledButton>(finish).onPressed!;
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      expect(find.text('ยืนยันงานเสร็จสิ้น'), findsOneWidget);
+      await refresh(pending: true);
+      await tester.tap(
+        find.byKey(const ValueKey('confirmCompleteTechnicianWork')),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.transitionCalls, 0);
+      staleCallback();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      for (final approved in [false, true]) {
+        expect(find.text(warning), findsOneWidget);
+        expect(tester.widget<FilledButton>(finish).onPressed, isNull);
+        expect(find.text('฿850'), findsOneWidget);
+        await refresh(pending: false, approved: approved);
+        expect(find.text(warning), findsNothing);
+        expect(tester.widget<FilledButton>(finish).onPressed, isNotNull);
+        expect(find.text('ยังไม่รวมในยอดที่ตกลง'), findsNothing);
+        expect(find.text(approved ? '฿950' : '฿850'), findsOneWidget);
+        if (!approved) await refresh(pending: true);
+      }
+      expect(repository.transitionCalls, 0);
+    },
+  );
+
   testWidgets('accepted work can start and in-progress work can complete', (
     tester,
   ) async {
@@ -1077,6 +1207,34 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   });
 }
+
+TechnicianJobDetail _costJob({required bool pending, bool approved = false}) =>
+    _detail(
+      status: TechnicianJobStatus.inProgress,
+      acceptedQuotation: const BookingQuotation(
+        quotationId: 'q',
+        revisionNumber: 1,
+        description: 'งานหลัก',
+        totalAmount: 200,
+        status: QuotationStatus.accepted,
+      ),
+      additionalCostSummary: BookingAdditionalCostSummary(
+        originalAmount: 200,
+        approvedAdditionalAmount: approved ? 750 : 650,
+        totalAgreedAmount: approved ? 950 : 850,
+        pendingAdditionalCost: pending
+            ? const BookingAdditionalCost(
+                additionalCostId: 'cost',
+                sequenceNumber: 4,
+                description: 'อะไหล่',
+                amount: 100,
+                totalBefore: 850,
+                totalAfter: 950,
+                status: BookingAdditionalCostStatus.pending,
+              )
+            : null,
+      ),
+    );
 
 void _setTallViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(800, 1400);

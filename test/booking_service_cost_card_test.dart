@@ -23,7 +23,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('ยกเลิกแล้ว'), findsOneWidget);
-    expect(find.text('ราคาที่เคยตกลง'), findsOneWidget);
+    expect(find.text('ค่าบริการหลัก'), findsOneWidget);
+    expect(find.byKey(const ValueKey('serviceCostTotal')), findsNothing);
     expect(find.text('ชำระแล้ว'), findsNothing);
   });
 
@@ -133,6 +134,155 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('orders approved items and keeps pending outside agreed total', (
+    tester,
+  ) async {
+    final items = [
+      _cost(2, 200, 500),
+      for (final status in [
+        BookingAdditionalCostStatus.cancelled,
+        BookingAdditionalCostStatus.rejected,
+        BookingAdditionalCostStatus.unknown,
+        BookingAdditionalCostStatus.pending,
+      ])
+        _cost(4, 99, 700, status: status),
+      _cost(1, 300, 200),
+    ];
+    final summary = BookingAdditionalCostSummary(
+      originalAmount: 200,
+      approvedAdditionalAmount: 500,
+      totalAgreedAmount: 700,
+      approvedAdditionalCosts: items,
+      pendingAdditionalCost: _cost(
+        3,
+        150,
+        700,
+        status: BookingAdditionalCostStatus.pending,
+      ),
+    );
+    for (final status in ['in_progress', 'completed', 'cancelled']) {
+      await tester.pumpWidget(_app(status, _quotation(amount: 200), summary));
+      expect(find.text('ค่าใช้จ่ายเพิ่มเติม (2 รายการ)'), findsOneWidget);
+      expect(find.text('+฿300'), findsOneWidget);
+      expect(find.text('+฿200'), findsOneWidget);
+      expect(find.text('+฿99'), findsNothing);
+      expect(
+        find.text('อนุมัติเมื่อ 28 ธ.ค. 2569 • 10:12 น.'),
+        findsNWidgets(2),
+      );
+      expect(
+        tester.getTopLeft(find.text('รายการ 1')).dy,
+        lessThan(tester.getTopLeft(find.text('รายการ 2')).dy),
+      );
+      expect(items.first.sequenceNumber, 2);
+      expect(find.text('฿700'), findsOneWidget);
+      expect(
+        find.text(status == 'cancelled' ? 'ยอดรวมที่เคยตกลง' : 'ยอดรวมที่ตกลง'),
+        findsOneWidget,
+      );
+      for (final label in [
+        'รอลูกค้าอนุมัติ',
+        'รายการ 3',
+        '+฿150',
+        'ยอดรวมหากอนุมัติ',
+        '฿850',
+        'ยังไม่รวมในยอดที่ตกลง',
+      ]) {
+        expect(
+          find.text(label),
+          status == 'in_progress' ? findsOneWidget : findsNothing,
+        );
+      }
+    }
+  });
+
+  testWidgets('invalid or incomplete totals never replace the quotation', (
+    tester,
+  ) async {
+    for (final summary in const [
+      BookingAdditionalCostSummary(originalAmount: 200, totalAgreedAmount: 200),
+      BookingAdditionalCostSummary(
+        originalAmount: 201,
+        approvedAdditionalAmount: 0,
+        totalAgreedAmount: 201,
+      ),
+      BookingAdditionalCostSummary(
+        originalAmount: 200,
+        approvedAdditionalAmount: 300,
+        totalAgreedAmount: 800,
+      ),
+      BookingAdditionalCostSummary(
+        originalAmount: 200,
+        approvedAdditionalAmount: -1,
+        totalAgreedAmount: 199,
+      ),
+    ]) {
+      await tester.pumpWidget(
+        _app('accepted', _quotation(amount: 200), summary),
+      );
+      expect(find.text('฿200'), findsOneWidget);
+      expect(find.byKey(const ValueKey('serviceCostTotal')), findsNothing);
+    }
+    await tester.pumpWidget(
+      _app(
+        'accepted',
+        _quotation(amount: 200),
+        BookingAdditionalCostSummary(
+          originalAmount: 200,
+          approvedAdditionalAmount: 0,
+          totalAgreedAmount: 200,
+          pendingAdditionalCost: _cost(
+            1,
+            150,
+            700,
+            status: BookingAdditionalCostStatus.pending,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('฿200'), findsNWidgets(2));
+    expect(find.text('รอลูกค้าอนุมัติ'), findsNothing);
+    expect(find.textContaining('ค่าใช้จ่ายเพิ่มเติม'), findsNothing);
+  });
+
+  testWidgets('long approved description expands on narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _app(
+        'accepted',
+        _quotation(amount: 200),
+        BookingAdditionalCostSummary(
+          originalAmount: 200,
+          approvedAdditionalAmount: 300,
+          totalAgreedAmount: 500,
+          approvedAdditionalCosts: [
+            _cost(1, 300, 200, description: 'อะไหล่' * 100),
+          ],
+          pendingAdditionalCost: _cost(
+            2,
+            150,
+            500,
+            status: BookingAdditionalCostStatus.pending,
+          ),
+        ),
+      ),
+    );
+    for (final label in ['อ่านเพิ่มเติม', 'แสดงน้อยลง']) {
+      final toggle = find.text(label);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.text('อ่านเพิ่มเติม'), findsOneWidget);
+  });
+
   testWidgets('additional cost action requires eligible details and summary', (
     tester,
   ) async {
@@ -188,11 +338,38 @@ void main() {
   });
 }
 
-Widget _app(String status, BookingQuotation? quotation) => MaterialApp(
+BookingAdditionalCost _cost(
+  int sequence,
+  int amount,
+  int before, {
+  BookingAdditionalCostStatus status = BookingAdditionalCostStatus.approved,
+  String? description,
+}) => BookingAdditionalCost(
+  additionalCostId: 'id-$sequence',
+  sequenceNumber: sequence,
+  description: description ?? 'รายการ $sequence',
+  amount: amount,
+  totalBefore: before,
+  totalAfter: before + amount,
+  status: status,
+  respondedAt: status == BookingAdditionalCostStatus.approved
+      ? DateTime(2026, 12, 28, 10, 12)
+      : null,
+);
+
+Widget _app(
+  String status,
+  BookingQuotation? quotation, [
+  BookingAdditionalCostSummary summary = BookingAdditionalCostSummary.empty,
+]) => MaterialApp(
   home: Scaffold(
     body: ListView(
       children: [
-        BookingServiceCostCard(bookingStatus: status, quotation: quotation),
+        BookingServiceCostCard(
+          bookingStatus: status,
+          quotation: quotation,
+          additionalCostSummary: summary,
+        ),
       ],
     ),
   ),
