@@ -1,0 +1,326 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:fixmatch/features/auth/application/auth_providers.dart';
+import 'package:fixmatch/features/customer/booking/presentation/widgets/customer_booking_image_picker.dart';
+import 'package:fixmatch/features/customer/booking_history/application/customer_booking_history_providers.dart';
+import 'package:fixmatch/features/customer/booking_history/domain/customer_booking_history_models.dart';
+import 'package:fixmatch/features/reviews/application/review_providers.dart';
+import 'package:fixmatch/features/reviews/data/review_photos.dart';
+import 'package:fixmatch/features/reviews/data/review_repository.dart';
+import 'package:fixmatch/features/reviews/domain/booking_review.dart';
+import 'package:fixmatch/features/reviews/presentation/customer_review_screen.dart';
+
+import 'review_data_layer_test.dart' show id, next, row, image, indexedPng;
+
+class Picker implements CustomerBookingImagePicker {
+  @override
+  Future<XFile?> takePhoto() async => XFile.fromData(indexedPng(10, 10));
+  @override
+  Future<List<XFile>> pickFromGallery() async =>
+      List.generate(6, (_) => XFile.fromData(indexedPng(10, 10)));
+}
+
+class Repo implements ReviewRepository {
+  BookingReview? value;
+  int publishes = 0;
+  int prepares = 0;
+  bool fail = false;
+  bool offline = false;
+  final attempts = <List<int>>[];
+  @override
+  Future<BookingReview> remove(
+    String bookingId,
+    String revision,
+    String path,
+  ) async {
+    expect(revision, value!.revision);
+    expect(path, value!.images.single.path);
+    return value = BookingReview.parse(row(revision: next));
+  }
+
+  @override
+  Future<BookingReview?> booking(String bookingId) async {
+    if (offline) throw StateError('secret error');
+    return value;
+  }
+
+  @override
+  Future<BookingReview> prepare(
+    String bookingId, {
+    required int rating,
+    String? comment,
+    List<ReviewSlot> images = const [],
+    String? revision,
+  }) async {
+    prepares++;
+    return value = BookingReview.parse(
+      row(
+          images: [
+            for (final i in images)
+              image(
+                order: i.order,
+                size: i.size,
+                stored:
+                    value?.images.any(
+                      (e) => e.order == i.order && e.stored == true,
+                    ) ??
+                    false,
+              ),
+          ],
+        )
+        ..['rating'] = rating
+        ..['comment'] = comment,
+    );
+  }
+
+  @override
+  Future<BookingReview> uploadMissing(
+    String bookingId,
+    String revision,
+    Map<int, ReviewPhoto> photos,
+  ) async {
+    attempts.add(photos.keys.toList());
+    value = BookingReview.parse(
+      row(
+        images: [
+          for (final i in value!.images)
+            image(
+              order: i.order,
+              size: i.slot!.size,
+              stored: !fail || i.order == 1,
+            ),
+        ],
+      ),
+    );
+    if (fail) throw ReviewFailure.network;
+    return value!;
+  }
+
+  @override
+  Future<BookingReview> publish(String bookingId, String revision) async {
+    publishes++;
+    return value = BookingReview.parse(row(published: true));
+  }
+
+  @override
+  Future<String> signedUrl(ReviewImage image) async =>
+      throw ReviewFailure.storage;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  final send = find.widgetWithText(FilledButton, 'ส่งรีวิว');
+  bool? result;
+  Future<void> open(
+    WidgetTester t,
+    Repo repo, {
+    int? initial,
+    CustomerBookingStatus status = CustomerBookingStatus.completed,
+  }) async {
+    result = null;
+    final booking = CustomerBookingHistoryItem(
+      bookingId: id,
+      technicianName: 'ช่างหนึ่ง',
+      serviceCategoryId: id,
+      serviceCategoryName: 'ซ่อมแอร์',
+      scheduledAt: DateTime(2027),
+      problemDescription: null,
+      status: status,
+      createdAt: DateTime(2027),
+    );
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            User.fromJson({
+              'id': id,
+              'app_metadata': <String, dynamic>{},
+              'user_metadata': <String, dynamic>{},
+              'aud': 'authenticated',
+              'created_at': '2027-01-01T00:00:00Z',
+            }),
+          ),
+          customerBookingDetailProvider(id)
+              .overrideWith((ref) async => booking),
+          reviewRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CustomerReviewScreen(
+                      bookingId: id,
+                      initialRating: initial,
+                      imagePicker: Picker(),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets(
+    'new form requires stars, limits comment and returns success once',
+    (t) async {
+      final repo = Repo();
+      await open(t, repo);
+      expect(find.text('ช่างหนึ่ง'), findsOneWidget);
+      expect(t.widget<FilledButton>(send).onPressed, isNull);
+      var index = 0;
+      for (final label in [
+        'แย่มาก',
+        'ไม่พอใจ',
+        'ปานกลาง',
+        'พอใจ',
+        'ประทับใจมาก',
+      ]) {
+        await t.tap(find.byTooltip('${++index} ดาว'));
+        await t.pump();
+        expect(find.text(label), findsOneWidget);
+      }
+      await t.enterText(find.byType(TextField), 'ก' * 1001);
+      await t.pump();
+      expect(find.text('1000/1000'), findsOneWidget);
+      final submit = t.widget<FilledButton>(send).onPressed!;
+      submit();
+      submit();
+      await t.pumpAndSettle();
+      expect(repo.publishes, 1);
+      expect(result, true);
+    },
+  );
+  testWidgets('resume interrupted removal before allowing submit', (t) async {
+    final repo = Repo()
+      ..value = BookingReview.parse(row(images: [image(state: 'removing')]));
+    await open(t, repo);
+    expect(t.widget<FilledButton>(send).onPressed, isNull);
+    final remove = find.byTooltip('ลบรูป 1');
+    await t.ensureVisible(remove);
+    await t.pumpAndSettle();
+    await t.tap(remove);
+    await t.pumpAndSettle();
+    expect(find.text('รูปผลงาน (0/5)'), findsOneWidget);
+    expect(t.widget<FilledButton>(send).onPressed, isNotNull);
+    expect(repo.publishes, 0);
+  });
+  testWidgets('changed draft requires reload before a new submission', (
+    t,
+  ) async {
+    final repo = Repo()..value = BookingReview.parse(row());
+    await open(t, repo);
+    repo.value = BookingReview.parse(
+      row(revision: next)..['comment'] = 'ฉบับใหม่',
+    );
+    await t.tap(send);
+    await t.pumpAndSettle();
+    expect(repo.prepares, 0);
+    expect(t.widget<FilledButton>(send).onPressed, isNull);
+    await t.tap(find.text('โหลดฉบับล่าสุด'));
+    await t.pumpAndSettle();
+    expect(find.text('ฉบับใหม่'), findsOneWidget);
+    expect(repo.publishes, 0);
+  });
+  testWidgets('ineligible booking cannot submit', (t) async {
+    await open(t, Repo(), status: CustomerBookingStatus.inProgress);
+    expect(find.byType(TextField), findsNothing);
+    expect(send, findsNothing);
+  });
+  testWidgets('published review is protected', (t) async {
+    await open(t, Repo()..value = BookingReview.parse(row(published: true)));
+    expect(find.text('คุณส่งรีวิวสำหรับงานนี้แล้ว'), findsOneWidget);
+    expect(send, findsNothing);
+  });
+  testWidgets(
+    'missing draft file blocks publication and draft overrides initial stars',
+    (t) async {
+      await open(
+        t,
+        Repo()
+          ..value = BookingReview.parse(
+            row(images: [image()])..['comment'] = 'งานดี',
+          ),
+        initial: 1,
+      );
+      expect(find.text('ประทับใจมาก'), findsOneWidget);
+      expect(find.text('งานดี'), findsOneWidget);
+      expect(t.widget<FilledButton>(send).onPressed, isNull);
+    },
+  );
+  testWidgets('safe retry with narrow keyboard layout and discard prompt', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 640);
+    addTearDown(t.view.reset);
+    final repo = Repo()..offline = true;
+    await open(t, repo, initial: 3);
+    expect(find.textContaining('secret'), findsNothing);
+    repo.offline = false;
+    await t.tap(find.text('ลองอีกครั้ง'));
+    await t.pumpAndSettle();
+    expect(find.text('ปานกลาง'), findsOneWidget);
+    t.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await t.enterText(find.byType(TextField), 'ดี');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    expect(find.text('แก้ไขต่อ'), findsOneWidget);
+  });
+  testWidgets(
+    'five photos max, remove local files and retry only missing upload',
+    (t) async {
+      final repo = Repo()..fail = true;
+      await open(t, repo, initial: 5);
+      final gallery = find.byTooltip('เลือกรูปจากคลัง');
+      await t.ensureVisible(gallery);
+      await t.pumpAndSettle();
+      await t.runAsync(() async {
+        await t.tap(gallery);
+        for (var i = 0; i < 100; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await t.pump();
+          if (find.text('รูปผลงาน (5/5)').evaluate().isNotEmpty) break;
+        }
+      });
+      await t.pumpAndSettle();
+      expect(gallery, findsNothing);
+      for (final n in [5, 4, 3]) {
+        final button = find.byTooltip('ลบรูป $n');
+        await t.ensureVisible(button);
+        await t.pumpAndSettle();
+        await t.tap(button);
+        await t.pumpAndSettle();
+      }
+      expect(find.text('รูปผลงาน (2/5)'), findsOneWidget);
+      await t.tap(send);
+      await t.pumpAndSettle();
+      expect(repo.publishes, 0);
+      expect(repo.attempts, [
+        [1, 2],
+      ]);
+      repo.fail = false;
+      await t.tap(send);
+      await t.pumpAndSettle();
+      expect(repo.attempts, [
+        [1, 2],
+        [2],
+      ]);
+      expect(result, true);
+    },
+  );
+}

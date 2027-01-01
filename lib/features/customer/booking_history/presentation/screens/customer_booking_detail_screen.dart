@@ -379,6 +379,10 @@ class _BookingDetails extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 _AppointmentCard(booking: booking),
+                if (booking.status == CustomerBookingStatus.completed) ...[
+                  const SizedBox(height: 12),
+                  _ReviewEntry(booking.bookingId),
+                ],
                 if (reason != null) ...[
                   const SizedBox(height: 12),
                   _InformationCard(
@@ -1382,6 +1386,36 @@ class _DetailMessage extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+class _ReviewEntry extends StatefulWidget {
+  const _ReviewEntry(this.id);
+  final String id;
+  @override
+  State<_ReviewEntry> createState() => _ReviewEntryState();
+}
+
+class _ReviewEntryState extends State<_ReviewEntry> {
+  bool opening = false;
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    icon: const Icon(Icons.star_outline_rounded),
+    label: const Text('ให้คะแนนและรีวิว'),
+    onPressed: opening
+        ? null
+        : () async {
+            if (opening) return;
+            setState(() => opening = true);
+            try {
+              await context.pushNamed<bool>(
+                AppRoute.customerServiceReview,
+                pathParameters: {'bookingId': widget.id},
+              );
+            } finally {
+              if (mounted) setState(() => opening = false);
+            }
+          },
   );
 }
 

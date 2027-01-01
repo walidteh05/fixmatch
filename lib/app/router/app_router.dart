@@ -26,6 +26,7 @@ import '../../features/customer/booking/presentation/screens/booking_confirmatio
 import '../../features/customer/booking/presentation/screens/customer_booking_review_screen.dart';
 import '../../features/customer/booking/domain/booking_models.dart';
 import '../../features/customer/booking_history/presentation/screens/customer_booking_detail_screen.dart';
+import '../../features/reviews/presentation/customer_review_screen.dart';
 import '../../features/customer/booking_history/presentation/screens/customer_booking_history_screen.dart';
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
@@ -479,6 +480,20 @@ GoRouter createAppRouter({
               AppRoute.customerBookingDetail,
               pathParameters: {'bookingId': bookingId},
             ),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/customer/bookings/:bookingId/review',
+        name: AppRoute.customerServiceReview,
+        redirect: (context, state) =>
+            Supabase.instance.client.auth.currentSession == null
+            ? '/login-email'
+            : null,
+        builder: (context, state) => CustomerThemeScope(
+          child: CustomerReviewScreen(
+            bookingId: state.pathParameters['bookingId']!,
+            initialRating: state.extra is int ? state.extra as int : null,
           ),
         ),
       ),

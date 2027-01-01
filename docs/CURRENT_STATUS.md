@@ -5,8 +5,8 @@
 
 ## จุดส่งต่องาน
 
-**Phase 10.3 · Flutter Review Data Layer** เพิ่มโมเดล Repository และ Riverpod providers แล้ว ยังไม่ได้เริ่ม UI Phase 10.4 และยังรอทดสอบสิทธิ์จริง
-ฐานก่อนแก้บน main ที่ `743d538` เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13
+**Phase 10.4 · Customer Review Form** เขียนฟอร์มและเพิ่มทางเข้าจากรายละเอียดงานที่เสร็จสิ้นแล้ว รอเจ้าของตรวจบน emulator และทดสอบสิทธิ์จริง
+ฐานก่อนแก้บน main ที่ `52f2c3f` เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13
 
 | ระดับหลักฐาน | สิ่งที่ทราบ |
 |---|---|
@@ -59,6 +59,11 @@ Phase 09.12.1 เสร็จเฉพาะ automated regression เจ้า�
 บันทึก commit และผลจริงแยกตามวิธีตรวจ
 
 ### Phase 10 · Review & Rating with Photos
+
+- Phase 10.4 ใช้ `AppRoute.customerServiceReview` ที่ `/customer/bookings/:bookingId/review` ดู `lib/features/reviews/presentation/customer_review_screen.dart` และ `test/customer_review_screen_test.dart` ส่วน `/customer/booking/review` ยังเป็นหน้าตรวจสอบก่อนจอง
+- ผล local หลัง Phase 10.3 (421 tests) ผ่าน flutter analyze, targeted 54/54 และ flutter test 429/429 รวม 8 กรณีใหม่ ใช้ข้อมูลจำลอง ยังไม่ได้ยืนยันบนอุปกรณ์จริง
+- ตรวจกล้องและคลังภาพ การซูม signed URL หมดอายุ การกลับเข้า Draft หลังเน็ตหลุดหรือปิดแอป การลบและส่งซ้ำ รวมถึงการย้อนกลับเมื่อเปิดลิงก์ตรง ข้อมูลในเครื่องก่อนส่งไม่ได้บันทึกอัตโนมัติ
+- ยังไม่เริ่ม Phase 10.5 (ประวัติ ป๊อปอัปอัตโนมัติ และการ์ดรีวิวที่ส่งแล้ว) Marketplace ยังใช้ v2 เจ้าของเลื่อนการออกแบบ UI/UX ใหม่ทั้งแอปจนฟีเจอร์หลักเสร็จ
 
 - Phase 10.1 ตรวจ source และ SQL ในเครื่องเสร็จแล้ว
 - Phase 10.3 ดู `lib/features/reviews/` และ `test/review_data_layer_test.dart` ใช้ RPC รีวิว 5 ตัวและ Storage แยกจาก Marketplace ที่ยังใช้ v2 ผล local ผ่าน flutter analyze, targeted 10/10 และ flutter test 419/419 ใช้ข้อมูลจำลองสำหรับรีวิว
