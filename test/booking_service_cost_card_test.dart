@@ -245,6 +245,35 @@ void main() {
     expect(find.textContaining('ค่าใช้จ่ายเพิ่มเติม'), findsNothing);
   });
 
+  testWidgets('partial or duplicate rows use the verified aggregate only', (
+    tester,
+  ) async {
+    final item = _cost(1, 250, 200);
+    for (final rows in [
+      [item],
+      [item, item],
+    ]) {
+      await tester.pumpWidget(
+        _app(
+          'completed',
+          _quotation(amount: 200),
+          BookingAdditionalCostSummary(
+            originalAmount: 200,
+            approvedAdditionalAmount: 500,
+            totalAgreedAmount: 700,
+            approvedAdditionalCosts: rows,
+          ),
+        ),
+      );
+      expect(find.text('฿200'), findsOneWidget);
+      expect(find.text('+฿500'), findsOneWidget);
+      expect(find.text('฿700'), findsOneWidget);
+      expect(find.text(item.description), findsNothing);
+      expect(find.text('+฿250'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('long approved description expands on narrow screen', (
     tester,
   ) async {

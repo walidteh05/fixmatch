@@ -827,6 +827,68 @@ void main() {
     },
   );
 
+  testWidgets(
+    'reconnect recovers missed pending and approval without a broadcast',
+    (tester) async {
+      _setTallViewport(tester);
+      final realtime = FakeChatRealtimeService();
+      final repository = _FakeRepository()
+        ..status = TechnicianJobStatus.inProgress
+        ..detail = _costJob(pending: false);
+      await tester.pumpWidget(_detailApp(repository, realtime: realtime));
+      await tester.pumpAndSettle();
+      final channel = realtime.bookingStatus!;
+      expect(tester.widget<FilledButton>(finish).onPressed, isNotNull);
+
+      channel.disconnect();
+      repository.detail = _costJob(pending: true);
+      channel.reconnect();
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsOneWidget);
+      expect(tester.widget<FilledButton>(finish).onPressed, isNull);
+      final total = find.byKey(const ValueKey('serviceCostTotal'));
+      expect(tester.widget<Text>(total).data, '฿850');
+
+      channel.disconnect();
+      repository.detail = _costJob(pending: false, approved: true);
+      channel.reconnect();
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+      expect(tester.widget<FilledButton>(finish).onPressed, isNotNull);
+      expect(tester.widget<Text>(total).data, '฿950');
+      expect(repository.transitionCalls, 0);
+    },
+  );
+
+  testWidgets(
+    'completion confirmed after another device completed sends no transition',
+    (tester) async {
+      final realtime = FakeChatRealtimeService();
+      final repository = _FakeRepository()
+        ..status = TechnicianJobStatus.inProgress;
+      await tester.pumpWidget(_detailApp(repository, realtime: realtime));
+      await tester.pumpAndSettle();
+      await tester.tap(finish);
+      await tester.pumpAndSettle();
+      repository.status = TechnicianJobStatus.completed;
+      realtime.emitBookingBroadcast(
+        const ChatRealtimeChange(
+          table: ChatRealtimeTable.bookingStatus,
+          operation: ChatRealtimeOperation.statusChanged,
+          bookingId: _bookingId,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('confirmCompleteTechnicianWork')),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.transitionCalls, 0);
+      expect(finish, findsNothing);
+      expect(find.text('เสร็จสิ้น'), findsWidgets);
+    },
+  );
+
   testWidgets('accepted work can start and in-progress work can complete', (
     tester,
   ) async {
