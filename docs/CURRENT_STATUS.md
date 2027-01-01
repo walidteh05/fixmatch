@@ -5,8 +5,8 @@
 
 ## จุดส่งต่องาน
 
-**Phase 09.11 และ 09.11.1 ผ่าน Automated Tests และ Owner Emulator Verification แล้ว งานถัดไปคือ Phase 09.12 Final Regression Testing**
-ฐานก่อนแก้ Phase 09.11 ตรวจ local วันที่ 2026-12-31 บน main ที่ 114e00b
+**Phase 10.2.3 · Review & Rating with Photos** เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13 ยังรอทดสอบสิทธิ์จริง Phase 10.3 Flutter Data Layer ยังไม่เริ่ม
+ตรวจ local บน main ที่ `899a52a` ซึ่งเป็น commit ชุดทดสอบ Phase 09.12.1
 
 | ระดับหลักฐาน | สิ่งที่ทราบ |
 |---|---|
@@ -15,8 +15,8 @@
 | Automated · Phase 09.11 | working tree บนฐาน 114e00b ผ่าน flutter analyze, targeted 69/69 และ flutter test 403/403 |
 | Phase 09.11.1 · 2027-01-01 | หน้าช่างปิดปุ่มเสร็จสิ้นงานเมื่อมี pending และตรวจซ้ำก่อนส่ง แต่ยังเริ่มงานได้ ผ่าน flutter analyze, targeted 72/72 และ flutter test 406/406 ผ่าน Owner Emulator Verification แล้ว |
 | Owner Emulator Verification | 2027-01-01 ผ่านการตรวจ Customer และ Technician, Pending, Reject, Withdraw, Approve, Realtime, In Progress, Completion Guard, Completed, Cancelled และ Historical Booking ตามผลที่เจ้าของรายงาน |
-| Requires verification | ยังไม่ได้ตรวจสอบสถานะ Remote RPC และ RLS ซ้ำโดยตรง |
-| Planned | Phase 09.12 Final Regression Testing ยังไม่เริ่ม |
+| Requires verification | ยังไม่ได้ทดสอบสิทธิ์ Review RPC, RLS และ Storage ด้วยบัญชีต่างบทบาท |
+| Phase 09.12.1 | Automated regression เสร็จแล้ว ผลรอบก่อน 409/409 PASS ไม่ได้รันซ้ำในรอบ preflight |
 
 ## สิ่งที่มีในโค้ด
 
@@ -52,19 +52,24 @@ Customer และ Technician Booking Details ใช้ BookingServiceCostCard �
 **Historical fixture** #5954EE91 ราคาเดิม 200 + approved 300 + 200 = **700 THB**
 ใช้เป็นตัวอย่างคาดหวังเท่านั้น ข้อมูล remote อาจเปลี่ยนไปแล้ว
 
-### Phase 09.12 · Final Regression Testing (ถัดไป)
+### Phase 09.12 · Final Regression Testing
 
-ตรวจ automated regression และ security แยกจาก emulator สองบทบาท
+Phase 09.12.1 เสร็จเฉพาะ automated regression เจ้าของเลื่อน manual end-to-end จนพัฒนาระบบรีวิวแล้ว
 บน emulator ตรวจยอดทั้งสองจอหลังเสนอ อนุมัติ ปฏิเสธ ถอน และ reconnect รวมถึงการปิดงานเมื่อมี pending
 บันทึก commit และผลจริงแยกตามวิธีตรวจ
 
-### Phase 10 · ยังไม่ตัดสินใจ
+### Phase 10 · Review & Rating with Photos
 
-ต้องหารือเจ้าของก่อน รายการ reviews ใน README ยังไม่ได้กำหนดเป็น Phase 10
+- Phase 10.1 ตรวจ source และ SQL ในเครื่องเสร็จแล้ว
+- Phase 10.2.1 ผล [preflight](../supabase/drafts/phase_10_2_1_review_preflight.sql) ก่อนติดตั้งพบ marketplace v2 และคู่จองที่ ID อาจเป็น null ขณะนั้นยังไม่มีระบบรีวิว
+- Phase 10.2.2 เจ้าของยืนยันการสร้าง private bucket `review-images` และผล [dry run ฉบับแก้ไข](../supabase/drafts/phase_10_2_2_review_dry_run.sql) บน Supabase 26 PASS, 12 REVIEW ตรวจครบแล้ว, 0 FAIL
+- เจ้าของรัน [migration](../supabase/drafts/phase_10_2_2_review_migration.sql) สำเร็จและรายงานผล [structural verification](../supabase/drafts/phase_10_2_2_review_verification.sql) 13/13 PASS ห้ามรัน migration ซ้ำเพราะไฟล์ยัง untracked สถานะใน migration history ยังไม่ยืนยัน
+- Phase 10.2.3 รอทดสอบเจ้าของงาน ลูกค้าคนอื่น ช่าง และ anon รวมถึง signed URL, retry, การลบพร้อมเผยแพร่ และผล marketplace v2/v3 ดู [กฎรีวิว](BUSINESS_RULES.md) ส่วน [rollback](../supabase/drafts/phase_10_2_2_review_rollback.sql) ใช้เฉพาะระบบที่ยังไม่มีข้อมูลและคง bucket เดิมไว้
+- เจ้าของเลือกแบบ B ให้ backend ปิดบังชื่อผู้รีวิวก่อนส่ง เช่น `waris05` → `wa***` ใช้ “ลูกค้า FixMatch” เมื่อชื่อสั้นเกินไปหรือไม่มีชื่อ และใช้ avatar กลาง ห้ามส่งชื่อเต็ม UUID ลูกค้า เบอร์โทร ที่อยู่หรือรายละเอียดการจองให้ผู้ชม
 
 ## ประเด็นค้าง
 
-- พบ SQL untracked เดิม 20 ไฟล์ใน `supabase/drafts/` ครอบคลุม chat, phone, booking broadcast, quotation และ additional cost กลุ่มละ dry run, migration, rollback และ verification เก็บไว้ตามเดิม สถานะ Git ไม่บอกว่า remote ใช้ฉบับใด
+- ณ รอบนี้มี SQL untracked ใน `supabase/drafts/` 25 ไฟล์ แบ่งเป็นงานเดิม 20 ไฟล์และชุด Review 5 ไฟล์
 - [Booking runtime plan](booking_runtime_validation_plan.md) มีกรณีช่างรับแล้วเป็น accepted โดยตรง ต้องเทียบกับ flow quotation ก่อนใช้เป็นเกณฑ์ ดู BUSINESS_RULES.md
 - ไม่มีใบ accepted ที่ถูกต้องให้ซ่อนการ์ด ถ้า summary ไม่ครบหรือยอดขัดกัน แสดงเฉพาะค่าบริการหลักโดยไม่เดายอดรวม
 - งานเฉพาะด้านดู [Address concurrency](customer_address_concurrency_test_plan.md) และ [Admin owner runbook](admin_foundation_owner_runbook.md)
