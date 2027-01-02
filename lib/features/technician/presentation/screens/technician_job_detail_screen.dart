@@ -1,3 +1,7 @@
+import '../../../reviews/application/review_providers.dart';
+import '../../../reviews/domain/booking_review.dart';
+import '../../../reviews/presentation/customer_review_screen.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -510,7 +514,7 @@ class _FixMatchBranding extends StatelessWidget {
   );
 }
 
-class _JobDetailBody extends StatelessWidget {
+class _JobDetailBody extends ConsumerWidget {
   const _JobDetailBody({
     required this.job,
     required this.status,
@@ -540,7 +544,7 @@ class _JobDetailBody extends StatelessWidget {
   final VoidCallback onOpenAdditionalCost;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
     children: [
       Expanded(
         child: Center(
@@ -605,6 +609,15 @@ class _JobDetailBody extends StatelessWidget {
                         : null,
                   ),
                 ],
+                if (status == TechnicianJobStatus.completed)
+                  if (ref
+                          .watch(bookingReviewProvider(job.bookingId))
+                          .asData
+                          ?.value
+                      case final review?
+                      when !review.isOwner &&
+                          review.status == ReviewStatus.published)
+                    PublishedReviewCard(review),
                 if (_reasonMessage(job) case final reason?) ...[
                   const SizedBox(height: 12),
                   _ReasonCard(

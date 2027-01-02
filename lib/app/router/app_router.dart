@@ -31,6 +31,7 @@ import '../../features/customer/booking_history/presentation/screens/customer_bo
 import '../../features/technician/presentation/screens/pending_approval_screen.dart';
 import '../../features/technician/presentation/screens/technician_application_screen.dart';
 import '../../features/technician/presentation/screens/technician_home_screen.dart';
+import '../../features/technician/presentation/screens/technician_reviews_screen.dart';
 import '../../features/technician/presentation/screens/technician_jobs_screen.dart';
 import '../../features/technician/presentation/screens/technician_job_detail_screen.dart';
 import '../../features/technician/presentation/screens/technician_profile_screen.dart';
@@ -158,12 +159,14 @@ bool _isAuthEntryRoute(String path) => const {
 bool _isCustomerRoute(String path) =>
     path.startsWith('/customer') ||
     (path.startsWith('/technician/') &&
+        path != '/technician/reviews' &&
         !path.startsWith('/technician/jobs/') &&
         !path.startsWith('/technician/chat/'));
 
 bool _isTechnicianRoute(String path) =>
     path == '/technician-home' ||
     path == '/technician-profile' ||
+    path == '/technician/reviews' ||
     path == '/technician-services' ||
     path == '/technician-jobs' ||
     path == '/technician-messages' ||
@@ -226,6 +229,7 @@ String? authRedirectForPath({
     if (destination == '/technician-home' &&
         (path == '/technician-home' ||
             path == '/technician-profile' ||
+            path == '/technician/reviews' ||
             path == '/technician-services' ||
             path == '/technician-jobs' ||
             path == '/technician-messages' ||
@@ -515,6 +519,12 @@ GoRouter createAppRouter({
         name: AppRoute.technicianHome,
         redirect: (context, state) => technicianRedirect(),
         builder: (context, state) => const TechnicianHomeScreen(),
+      ),
+      GoRoute(
+        path: '/technician/reviews',
+        name: AppRoute.technicianReviews,
+        redirect: (context, state) => technicianRedirect(),
+        builder: (context, state) => const TechnicianReviewsScreen(),
       ),
       GoRoute(
         path: '/technician-profile',

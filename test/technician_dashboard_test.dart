@@ -1,3 +1,11 @@
+import 'package:fixmatch/features/technician/presentation/screens/technician_reviews_screen.dart';
+import 'package:fixmatch/features/technician/presentation/screens/technician_profile_screen.dart';
+import 'package:fixmatch/features/reviews/application/review_providers.dart';
+import 'package:fixmatch/features/reviews/domain/booking_review.dart';
+
+import 'review_data_layer_test.dart' show row, image, next;
+import 'customer_review_screen_test.dart' show Repo;
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -21,6 +29,185 @@ import 'package:fixmatch/features/technician/technician_providers.dart';
 
 void main() {
   testWidgets(
+    'received reviews load, retry, paginate, open gallery and reset on refresh and logout',
+    (t) async {
+      t.view.physicalSize = const Size(320, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final gate = Completer<ReviewPage>();
+      final calls = <int>[];
+      final repo = Repo();
+      User? session = _technicianUser();
+      final container = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWith((ref) => session),
+          technicianProfileRepositoryProvider.overrideWithValue(
+            _DashboardProfileRepository('approved'),
+          ),
+          reviewRepositoryProvider.overrideWithValue(repo),
+          technicianReviewsProvider.overrideWith((ref, q) async {
+            calls.add(q.offset);
+            if (calls.length == 1) return gate.future;
+            if (calls.length == 4) {
+              return ReviewPage.parse({
+                'average_rating': null,
+                'review_count': 0,
+                'reviews': [],
+              });
+            }
+            return ReviewPage.parse({
+              'average_rating': 5,
+              'review_count': 6,
+              'reviews': [
+                if (q.offset == 0) ...[
+                  row(viewer: true, images: [image()]),
+                  for (var i = 1; i < 5; i++)
+                    row(viewer: true)
+                      ..['review_id'] = '44444444-4444-4444-8444-44444444444$i',
+                ] else
+                  row(viewer: true)
+                    ..['review_id'] = next
+                    ..['comment'] = 'บริการดีมาก ' * 60,
+              ],
+            });
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TechnicianReviewsScreen()),
+        ),
+      );
+      await t.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      gate.completeError(StateError('offline'));
+      await t.pump();
+      await t.pump();
+      await t.tap(find.text('โหลดรีวิวไม่สำเร็จ ลองอีกครั้ง'));
+      await t.pumpAndSettle();
+      expect(find.text('6 รีวิว'), findsOneWidget);
+      final retry = find.byTooltip('โหลดรูปใหม่');
+      await t.tap(retry);
+      await t.pumpAndSettle();
+      expect(repo.signs, 2);
+      await t.tapAt(t.getCenter(retry) + const Offset(34, 0));
+      await t.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final more = find.text('ดูรีวิวเพิ่มเติม');
+      await t.scrollUntilVisible(more, 220);
+      await t.tap(more);
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('บริการดีมาก ' * 60), 180);
+      expect(more, findsNothing);
+      await t
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await t.pumpAndSettle();
+      expect(find.text('ยังไม่มีรีวิวจากลูกค้า'), findsOneWidget);
+      expect(calls, [0, 0, 5, 0]);
+      session = null;
+      container.invalidate(currentUserProvider);
+      await t.pumpAndSettle();
+      expect(find.text('ไม่สามารถเข้าถึงรีวิวได้'), findsOneWidget);
+      expect(find.text('ยังไม่มีรีวิวจากลูกค้า'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets('suspended profile never loads received reviews', (t) async {
+    var reads = 0;
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_technicianUser()),
+          technicianProfileRepositoryProvider.overrideWithValue(
+            _DashboardProfileRepository('suspended'),
+          ),
+          technicianReviewsProvider.overrideWith((ref, q) async {
+            reads++;
+            throw StateError('unexpected');
+          }),
+        ],
+        child: const MaterialApp(home: TechnicianReviewsScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('ไม่สามารถเข้าถึงรีวิวได้'), findsOneWidget);
+    expect(reads, 0);
+  });
+  for (final home in [true, false]) {
+    testWidgets(
+      'approved technician opens received reviews once from ${home ? "dashboard" : "profile"}',
+      (t) async {
+        var calls = 0;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => home
+                  ? const TechnicianHomeScreen()
+                  : const TechnicianProfileScreen(),
+            ),
+            GoRoute(
+              path: '/technician/reviews',
+              name: AppRoute.technicianReviews,
+              builder: (_, _) => const TechnicianReviewsScreen(),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(_technicianUser()),
+              technicianProfileRepositoryProvider.overrideWithValue(
+                _DashboardProfileRepository('approved'),
+              ),
+              technicianServicesRepositoryProvider.overrideWithValue(
+                _DashboardServicesRepository(
+                  _servicesSnapshot(selected: {_plumbingId}),
+                ),
+              ),
+              technicianReviewsProvider.overrideWith((ref, q) async {
+                expect(q, (
+                  technicianId: 'dashboard-tech',
+                  limit: 5,
+                  offset: 0,
+                ));
+                calls++;
+                return ReviewPage.parse({
+                  'average_rating': 4,
+                  'review_count': 1,
+                  'reviews': [row(viewer: true)..['rating'] = 4],
+                });
+              }),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await t.pumpAndSettle();
+        final tile = find.widgetWithText(
+          ListTile,
+          home ? '4.0 (1 รีวิว)' : 'รีวิวที่ได้รับ',
+        );
+        final tap = t.widget<ListTile>(tile).onTap!;
+        tap();
+        tap();
+        await t.pumpAndSettle();
+        expect(find.text('4.0'), findsOneWidget);
+        expect(find.text('1 รีวิว'), findsOneWidget);
+        expect(find.text('Ra***'), findsOneWidget);
+        expect(calls, 1);
+        router.pop();
+        await t.pumpAndSettle();
+        expect(router.canPop(), isFalse);
+      },
+    );
+  }
+  testWidgets(
     'shows real profile details and clearly unavailable business data',
     (tester) async {
       final user = _technicianUser();
@@ -42,6 +229,7 @@ void main() {
 
       expect(find.text('สวัสดี, ช่างทดสอบ'), findsOneWidget);
       expect(find.text('รอตรวจสอบ'), findsOneWidget);
+      expect(find.byType(TechnicianReviewsLink), findsNothing);
       await tester.scrollUntilVisible(
         find.text('จองทันที'),
         200,
@@ -431,12 +619,14 @@ User _technicianUser() => User.fromJson({
 })!;
 
 class _DashboardProfileRepository implements TechnicianProfileRepository {
+  _DashboardProfileRepository([this.status = 'pending']);
+  final String status;
   @override
   Future<TechnicianProfileRecord> load({required String profileId}) async =>
-      const TechnicianProfileRecord(
+      TechnicianProfileRecord(
         fullName: 'ช่างทดสอบ',
         phone: '0800000000',
-        status: 'pending',
+        status: status,
         bio: null,
         yearsExperience: null,
         serviceArea: null,

@@ -9,6 +9,8 @@ import '../../../auth/application/auth_providers.dart';
 import '../../data/technician_profile_repository.dart';
 import '../../data/technician_services_repository.dart';
 import '../../technician_providers.dart';
+import '../../../reviews/application/review_providers.dart';
+import 'technician_reviews_screen.dart';
 import '../widgets/technician_avatar.dart';
 import '../widgets/technician_bottom_navigation.dart';
 
@@ -26,7 +28,25 @@ class TechnicianHomeScreen extends ConsumerWidget {
 
     final profile = ref.watch(technicianProfileProvider(user.id));
     final services = ref.watch(technicianServicesProvider(user.id));
+    void refreshRating() {
+      if (context.mounted && ref.read(currentUserProvider)?.id == user.id) {
+        ref.invalidate(
+          technicianReviewsProvider((
+            technicianId: user.id,
+            limit: 5,
+            offset: 0,
+          )),
+        );
+      }
+    }
+
+    Future<void> visit(String route) async {
+      await context.pushNamed(route);
+      refreshRating();
+    }
+
     Future<void> refreshDashboard() async {
+      refreshRating();
       await Future.wait([
         ref.refresh(technicianProfileProvider(user.id).future),
         ref.refresh(technicianServicesProvider(user.id).future),
@@ -67,9 +87,9 @@ class TechnicianHomeScreen extends ConsumerWidget {
             TechnicianBottomNavigation(
               selected: TechnicianBottomNavTab.home,
               onHome: () => context.goNamed(AppRoute.technicianHome),
-              onJobs: () => context.pushNamed(AppRoute.technicianJobs),
-              onMessages: () => context.pushNamed(AppRoute.technicianMessages),
-              onProfile: () => context.pushNamed(AppRoute.technicianProfile),
+              onJobs: () => visit(AppRoute.technicianJobs),
+              onMessages: () => visit(AppRoute.technicianMessages),
+              onProfile: () => visit(AppRoute.technicianProfile),
             ),
           ],
         ),
@@ -78,7 +98,7 @@ class TechnicianHomeScreen extends ConsumerWidget {
   }
 }
 
-class _DashboardContent extends StatelessWidget {
+class _DashboardContent extends ConsumerWidget {
   const _DashboardContent({
     required this.profile,
     required this.services,
@@ -117,7 +137,7 @@ class _DashboardContent extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return RefreshIndicator(
       onRefresh: () async {
         try {
@@ -138,6 +158,12 @@ class _DashboardContent extends StatelessWidget {
             avatarPath: profile.avatarPath,
           ),
           const SizedBox(height: 24),
+          if (profile.status == 'approved') ...[
+            TechnicianReviewsLink(
+              summary: ref.watch(technicianRatingProvider(profileId)),
+            ),
+            const SizedBox(height: 16),
+          ],
           const _AvailabilityCard(),
           const SizedBox(height: 24),
           _SectionHeading(

@@ -27,6 +27,26 @@ void main() {
   });
 
   group('auth route policy', () {
+    test(
+      'received reviews are technician-only despite customer profile wildcard',
+      () {
+        for (final destination in [
+          '/technician-home',
+          '/customer-home',
+          '/technician-suspended',
+          '/pending-approval',
+        ]) {
+          expect(
+            authRedirectForPath(
+              path: '/technician/reviews',
+              hasSession: true,
+              destination: destination,
+            ),
+            destination == '/technician-home' ? null : destination,
+          );
+        }
+      },
+    );
     test('unauthenticated startup and protected routes go to public auth', () {
       expect(
         authRedirectForPath(path: '/', hasSession: false, destination: null),

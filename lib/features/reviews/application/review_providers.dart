@@ -43,7 +43,7 @@ final technicianReviewsProvider = FutureProvider.autoDispose
 final technicianRatingProvider = FutureProvider.autoDispose
     .family<RatingSummary, String>(
       (ref, id) async => (await ref.watch(
-        technicianReviewsProvider((technicianId: id, limit: 20, offset: 0))
+        technicianReviewsProvider((technicianId: id, limit: 5, offset: 0))
             .future,
       )).summary,
     );

@@ -12,6 +12,7 @@ import '../../../phone/domain/thai_phone_number.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../data/technician_profile_repository.dart';
 import '../../technician_providers.dart';
+import 'technician_reviews_screen.dart';
 import '../widgets/technician_avatar.dart';
 import '../widgets/technician_bottom_navigation.dart';
 
@@ -329,6 +330,8 @@ class _TechnicianProfileScreenState
                       ),
                     ),
                   ),
+                  if (record.status == 'approved')
+                    const TechnicianReviewsLink(),
                   const SizedBox(height: 16),
                   Card(
                     child: Padding(

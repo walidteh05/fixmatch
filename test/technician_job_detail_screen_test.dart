@@ -1,3 +1,8 @@
+import 'package:fixmatch/features/reviews/application/review_providers.dart';
+import 'package:fixmatch/features/reviews/domain/booking_review.dart';
+
+import 'review_data_layer_test.dart' show row;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -37,6 +42,46 @@ final _technician = User.fromJson({
 });
 
 void main() {
+  testWidgets(
+    'only completed jobs read the viewer review and never render drafts',
+    (t) async {
+      _setTallViewport(t);
+      var reads = 0;
+      for (final status in [
+        TechnicianJobStatus.inProgress,
+        TechnicianJobStatus.completed,
+        TechnicianJobStatus.completed,
+      ]) {
+        final repo = _FakeRepository()..status = status;
+        final published = reads == 1;
+        await t.pumpWidget(
+          _detailApp(
+            repo,
+            loadReview: () async {
+              reads++;
+              return BookingReview.parse(row(viewer: published));
+            },
+          ),
+        );
+        await t.pumpAndSettle();
+        final list = find.byKey(
+          const PageStorageKey('technicianJobDetailContent'),
+        );
+        final position = t
+            .state<ScrollableState>(
+              find
+                  .descendant(of: list, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await t.pumpAndSettle();
+        expect(find.text('Ra***'), published ? findsOneWidget : findsNothing);
+        if (status == TechnicianJobStatus.inProgress) expect(reads, 0);
+      }
+      expect(reads, 2);
+    },
+  );
   testWidgets('technician job detail refreshes on cost broadcast', (
     tester,
   ) async {
@@ -1309,9 +1354,12 @@ Widget _detailApp(
   _FakeRepository repository, {
   _FakeImagesDataSource? images,
   FakeChatRealtimeService? realtime,
+  Future<BookingReview?> Function()? loadReview,
 }) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
+    bookingReviewProvider(_bookingId)
+        .overrideWith((ref) async => loadReview?.call()),
     currentUserProvider.overrideWithValue(_technician),
     chatRealtimeServiceProvider.overrideWithValue(
       realtime ?? FakeChatRealtimeService(),
