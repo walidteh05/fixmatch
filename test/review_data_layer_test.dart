@@ -482,6 +482,108 @@ void main() {
       }
     },
   );
+  test('switching accounts rejects an in-flight draft and retires the old repository', () async {
+    User? user(String uid) => User.fromJson({
+      'id': uid,
+      'app_metadata': <String, dynamic>{},
+      'user_metadata': <String, dynamic>{},
+      'aud': 'authenticated',
+      'created_at': '2027-01-01T00:00:00Z',
+    });
+    var account = user(id);
+    final started = Completer<void>();
+    final delayed = Completer<JsonRow>();
+    var reads = 0;
+    final c = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWith((ref) => account),
+        reviewClientProvider.overrideWithValue(
+          client((name, _) {
+            expect(name, endsWith('/get_booking_review'));
+            if (++reads == 1) {
+              started.complete();
+              return delayed.future;
+            }
+            return null;
+          }),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    final old = c.read(reviewRepositoryProvider);
+    final pending = expectLater(old.booking(id), throwsA(ReviewFailure.denied));
+    await started.future;
+    account = user(next);
+    c.invalidate(currentUserProvider);
+    final provider = bookingReviewProvider(id);
+    c.listen(provider, (_, _) {});
+    expect(await c.read(provider.future), isNull);
+    delayed.complete(row());
+    await pending;
+    await expectLater(
+      old.prepare(id, rating: 5),
+      throwsA(ReviewFailure.denied),
+    );
+    expect(c.read(provider).requireValue, isNull);
+    expect(reads, 2);
+  });
+  test('viewer lists reject owner payloads and inconsistent aggregates', () {
+    for (final item in [row(), row(published: true)]) {
+      expect(
+        () => ReviewPage.parse({
+          'average_rating': 5,
+          'review_count': 1,
+          'reviews': [item],
+        }),
+        throwsFormatException,
+      );
+    }
+    for (final (avg, count) in [(4, 0), (null, -1), (0, 1), (double.nan, 1)]) {
+      expect(
+        () => ReviewPage.parse({
+          'average_rating': avg,
+          'review_count': count,
+          'reviews': [],
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+  test('recovered uploads stop before storage for inaccessible, replaced, removing or published reservations', () async {
+    final file = await photo();
+    final storage = Photos();
+    for (final (snapshot, error) in [
+      (null, ReviewFailure.denied),
+      (row(viewer: true), ReviewFailure.denied),
+      (
+        row(
+          revision: next,
+          images: [image(size: file.bytes.length)],
+        ),
+        ReviewFailure.stale,
+      ),
+      (
+        row(
+          images: [image(state: 'removing', size: file.bytes.length)],
+        ),
+        ReviewFailure.removing,
+      ),
+      (
+        row(published: true, images: [image(state: 'uploaded', stored: true)]),
+        ReviewFailure.published,
+      ),
+    ]) {
+      final repo = ReviewRepository(
+        client((name, _) {
+          expect(name, endsWith('/get_booking_review'));
+          return snapshot;
+        }),
+        storage: storage,
+      );
+      await expectLater(repo.uploadMissing(id, rev, {1: file}), throwsA(error));
+    }
+    expect(storage.uploads, isEmpty);
+  });
   test('provider reloads owner data after a mutation', () async {
     var reads = 0;
     var lists = 0, pages = 0;

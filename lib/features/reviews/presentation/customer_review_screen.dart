@@ -96,6 +96,7 @@ class _EditorState extends ConsumerState<_Editor> {
   final comment = TextEditingController();
   final local = <int, ReviewPhoto>{};
   BookingReview? draft;
+  String? _publishingRevision;
   int rating = 0;
   bool dirty = false, busy = false, loaded = false, conflict = false;
   String? error;
@@ -200,8 +201,15 @@ class _EditorState extends ConsumerState<_Editor> {
           : 'ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง';
       try {
         final fresh = await repository.booking(id);
-        if (!mounted) return;
+        if (!mounted || !identical(repository, repo)) return;
         if (fresh?.status == ReviewStatus.published) {
+          // A lost publish response bypasses the normal success callback.
+          if (_publishingRevision != null &&
+              fresh!.isOwner &&
+              fresh.id == draft?.id &&
+              fresh.revision == _publishingRevision) {
+            repository.onPublished?.call();
+          }
           _restore(fresh);
           error = null;
         } else if (fresh?.revision != draft?.revision ||
@@ -215,6 +223,7 @@ class _EditorState extends ConsumerState<_Editor> {
         error = 'ตรวจสอบสถานะไม่ได้ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง';
       }
     } finally {
+      _publishingRevision = null;
       if (mounted) setState(() => busy = false);
     }
   }
@@ -267,7 +276,9 @@ class _EditorState extends ConsumerState<_Editor> {
       if (!mounted) return;
       _accept(latest);
     }
+    _publishingRevision = prepared.revision;
     final result = await repository.publish(id, prepared.revision!);
+    _publishingRevision = null;
     if (!mounted) return;
     _restore(result);
     ScaffoldMessenger.of(context)

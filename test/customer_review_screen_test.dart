@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:fixmatch/features/customer/application/customer_marketplace_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +16,8 @@ import 'package:fixmatch/features/reviews/data/review_repository.dart';
 import 'package:fixmatch/features/reviews/domain/booking_review.dart';
 import 'package:fixmatch/features/reviews/presentation/customer_review_screen.dart';
 
-import 'review_data_layer_test.dart' show id, next, row, image, indexedPng;
+import 'review_data_layer_test.dart'
+    show id, next, row, image, indexedPng, client;
 
 class Picker implements CustomerBookingImagePicker {
   @override
@@ -121,11 +125,17 @@ void main() {
   bool? result;
   Future<void> open(
     WidgetTester t,
-    Repo repo, {
+    Repo? repo, {
+    SupabaseClient? rpc,
+    void Function()? onListing,
+    String Function()? accountId,
+    bool preloadListing = false,
     int? initial,
     CustomerBookingStatus status = CustomerBookingStatus.completed,
   }) async {
     result = null;
+    // Mock RPC clients have no session to refresh in widget tests.
+    rpc?.auth.stopAutoRefresh();
     final booking = CustomerBookingHistoryItem(
       bookingId: id,
       technicianName: 'ช่างหนึ่ง',
@@ -139,9 +149,9 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
-          currentUserProvider.overrideWithValue(
-            User.fromJson({
-              'id': id,
+          currentUserProvider.overrideWith(
+            (ref) => User.fromJson({
+              'id': accountId?.call() ?? id,
               'app_metadata': <String, dynamic>{},
               'user_metadata': <String, dynamic>{},
               'aud': 'authenticated',
@@ -150,7 +160,13 @@ void main() {
           ),
           customerBookingDetailProvider(id)
               .overrideWith((ref) async => booking),
-          reviewRepositoryProvider.overrideWithValue(repo),
+          if (repo != null) reviewRepositoryProvider.overrideWithValue(repo),
+          if (rpc != null) reviewClientProvider.overrideWithValue(rpc),
+          if (onListing != null)
+            recommendedTechniciansProvider.overrideWith((ref) async {
+              onListing();
+              return [];
+            }),
         ],
         child: MaterialApp(
           home: Builder(
@@ -173,10 +189,121 @@ void main() {
         ),
       ),
     );
+    if (preloadListing) {
+      final container = ProviderScope.containerOf(
+        t.element(find.text('open')),
+        listen: false,
+      );
+      await container.read(recommendedTechniciansProvider.future);
+    }
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
   }
 
+  testWidgets(
+    'lost publish response refreshes marketplace after confirmed recovery',
+    (t) async {
+      var published = false;
+      var publishes = 0;
+      var listingReads = 0;
+      final rpc = client((name, _) {
+        if (name.endsWith('/get_booking_review')) {
+          return published ? row(published: true) : null;
+        }
+        if (name.endsWith('/prepare_booking_review')) return row();
+        if (name.endsWith('/publish_booking_review')) {
+          publishes++;
+          published = true;
+          throw TimeoutException('response lost after commit');
+        }
+        throw StateError('unexpected RPC');
+      });
+      await open(
+        t,
+        null,
+        initial: 5,
+        rpc: rpc,
+        onListing: () => listingReads++,
+      );
+      final container = ProviderScope.containerOf(
+        t.element(send),
+        listen: false,
+      );
+      await container.read(recommendedTechniciansProvider.future);
+      expect(listingReads, 1);
+      await t.tap(send);
+      await t.pumpAndSettle();
+      expect(find.text('รีวิวของฉัน'), findsOneWidget);
+      expect(send, findsNothing);
+      expect(publishes, 1);
+      await container.read(recommendedTechniciansProvider.future);
+      expect(
+        listingReads,
+        2,
+        reason: 'Confirmed publication must refresh cached marketplace ratings',
+      );
+    },
+  );
+  for (final scenario in ['existing', 'draft', 'offline', 'switched account']) {
+    testWidgets('no marketplace refresh for $scenario during review flow', (
+      t,
+    ) async {
+      var account = id;
+      var listingReads = 0;
+      var publishes = 0;
+      var recoveryReads = 0;
+      final recovery = Completer<Map<String, dynamic>>();
+      final rpc = client((name, _) {
+        if (name.endsWith('/get_booking_review')) {
+          if (scenario == 'existing') return row(published: true);
+          if (publishes == 0 || account != id) return null;
+          recoveryReads++;
+          if (scenario == 'draft') return row();
+          if (scenario == 'switched account') return recovery.future;
+          throw TimeoutException('cannot confirm');
+        }
+        if (name.endsWith('/prepare_booking_review')) return row();
+        if (name.endsWith('/publish_booking_review')) {
+          publishes++;
+          throw TimeoutException('no response');
+        }
+        throw StateError('unexpected RPC');
+      });
+      await open(
+        t,
+        null,
+        initial: 5,
+        rpc: rpc,
+        onListing: () => listingReads++,
+        accountId: () => account,
+        preloadListing: true,
+      );
+      final container = ProviderScope.containerOf(
+        t.element(find.byType(CustomerReviewScreen)),
+        listen: false,
+      );
+      if (scenario == 'existing') {
+        expect(find.text('รีวิวของฉัน'), findsOneWidget);
+        expect(publishes, 0);
+      } else {
+        await t.tap(send);
+        await t.pump();
+        expect(recoveryReads, 1);
+        if (scenario == 'switched account') {
+          account = next;
+          container.invalidate(currentUserProvider);
+          await t.pump();
+          recovery.complete(row(published: true));
+        }
+        await t.pumpAndSettle();
+        expect(publishes, 1);
+        expect(find.text('รีวิวของฉัน'), findsNothing);
+        expect(result, isNull);
+      }
+      await container.read(recommendedTechniciansProvider.future);
+      expect(listingReads, 1);
+    });
+  }
   testWidgets(
     'new form requires stars, limits comment and returns success once',
     (t) async {
