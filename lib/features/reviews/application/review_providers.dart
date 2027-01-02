@@ -1,3 +1,5 @@
+import '../../customer/application/customer_marketplace_providers.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -19,6 +21,8 @@ final Provider<ReviewRepository> reviewRepositoryProvider =
             ref.mounted &&
             account != null &&
             ref.read(currentUserProvider)?.id == account,
+        onPublished: () =>
+            ref.container.invalidate(recommendedTechniciansProvider),
         onChange: (id) {
           ref.container.invalidate(bookingReviewProvider(id));
           ref.container.invalidate(technicianReviewsProvider);

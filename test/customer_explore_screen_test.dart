@@ -1,3 +1,4 @@
+import 'package:fixmatch/features/reviews/application/review_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ const _technicians = [
 ];
 
 void main() {
+  var reads = 0;
   Future<void> pumpExplore(
     WidgetTester tester, {
     List<RecommendedTechnician> technicians = _technicians,
@@ -28,6 +30,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          technicianReviewsProvider.overrideWith((ref, q) async {
+            reads++;
+            throw StateError('unexpected');
+          }),
           recommendedTechniciansProvider.overrideWith(
             (ref) async => technicians,
           ),
@@ -38,6 +44,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('ratings use listing only on narrow screens', (t) async {
+    await pumpExplore(
+      t,
+      size: const Size(320, 800),
+      technicians: const [
+        ..._technicians,
+        RecommendedTechnician(
+          profileId: 'two',
+          fullName: 'Rafs',
+          bio: null,
+          serviceArea: null,
+          serviceCategories: {},
+          averageRating: 4.8,
+          reviewCount: 24,
+        ),
+      ],
+    );
+    expect(find.text('ยังไม่มีรีวิว'), findsOneWidget);
+    expect(find.text('⭐ 4.8 (24 รีวิว)'), findsOneWidget);
+    expect(reads, 0);
+    expect(t.takeException(), isNull);
+  });
   testWidgets('shows marketplace data without fabricating ratings', (
     tester,
   ) async {

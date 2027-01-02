@@ -554,7 +554,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                           TextButton(
                             onPressed: () {
                               _openExplore();
-                              FocusScope.of(context).requestFocus(_searchFocusNode);
+                              FocusScope.of(context)
+                                  .requestFocus(_searchFocusNode);
                             },
                             style: TextButton.styleFrom(
                               backgroundColor: Colors.white,
@@ -929,6 +930,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                         color: AppColors.customerNavy,
                       ),
                     ),
+                    Text(technician.ratingLabel),
                     if (technician.serviceArea?.trim().isNotEmpty ?? false) ...[
                       const SizedBox(height: 5),
                       Row(
@@ -1021,10 +1023,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
                   Text(technician.bio!),
                 ],
                 const SizedBox(height: 12),
-                Text(
-                  'ยังไม่มีข้อมูลคะแนนและรีวิว',
-                  style: AppTextStyles.bodySmall,
-                ),
+                Text(technician.ratingLabel, style: AppTextStyles.bodySmall),
               ],
             ),
           ),

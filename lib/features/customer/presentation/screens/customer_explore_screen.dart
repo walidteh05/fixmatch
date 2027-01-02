@@ -173,7 +173,7 @@ class _CustomerExploreScreenState extends ConsumerState<CustomerExploreScreen> {
             crossAxisCount: columns,
             crossAxisSpacing: AppSpacing.md,
             mainAxisSpacing: AppSpacing.md,
-            mainAxisExtent: 184,
+            mainAxisExtent: 220,
           ),
           itemBuilder: (context, index) => _TechnicianResultCard(
             technician: filtered[index],
@@ -326,6 +326,7 @@ class _TechnicianResultCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.bodySmall,
               ),
+              Text(technician.ratingLabel),
               if (technician.serviceArea?.trim().isNotEmpty == true) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Row(

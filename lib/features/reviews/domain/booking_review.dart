@@ -167,26 +167,28 @@ class BookingReview {
 typedef RatingSummary = ({double? average, int count});
 typedef ReviewQuery = ({String technicianId, int limit, int offset});
 
+RatingSummary parseRatingSummary(JsonRow row) {
+  final count = _field<int>(row['review_count']);
+  final avg = _field<num?>(row['average_rating'])?.toDouble();
+  _check(
+    row.containsKey('average_rating') &&
+        count >= 0 &&
+        (count == 0 ? avg == null : avg != null && avg >= 1 && avg <= 5),
+  );
+  return (average: avg, count: count);
+}
+
 class ReviewPage {
   final RatingSummary summary;
   final List<BookingReview> reviews;
   const ReviewPage._(this.summary, this.reviews);
   factory ReviewPage.parse(Object? value) {
     final row = _field<JsonRow>(value);
-    final count = _field<int>(row['review_count']);
-    final avg = _field<num?>(row['average_rating'])?.toDouble();
-    _check(
-      row.containsKey('average_rating') &&
-          count >= 0 &&
-          (count == 0 ? avg == null : avg != null && avg >= 1 && avg <= 5),
-    );
+    final summary = parseRatingSummary(row);
     final reviews = _field<List>(row['reviews'])
         .map(BookingReview.parse)
         .toList();
-    _check(reviews.length <= count && reviews.every((r) => !r.isOwner));
-    return ReviewPage._((
-      average: avg,
-      count: count,
-    ), List.unmodifiable(reviews));
+    _check(reviews.length <= summary.count && reviews.every((r) => !r.isOwner));
+    return ReviewPage._(summary, List.unmodifiable(reviews));
   }
 }

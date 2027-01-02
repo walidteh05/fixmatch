@@ -29,11 +29,13 @@ class ReviewRepository {
     this._client, {
     ReviewStorage? storage,
     this.onChange,
+    this.onPublished,
     this.isCurrent,
   }) : _storage = storage ?? SupabaseReviewStorage(_client);
   final SupabaseClient _client;
   final ReviewStorage _storage;
   final void Function(String)? onChange;
+  final void Function()? onPublished;
   final bool Function()? isCurrent;
   final _writing = <String>{};
 
@@ -172,6 +174,7 @@ class ReviewRepository {
             result.revision != revision) {
           throw ReviewFailure.malformed;
         }
+        if (isCurrent?.call() != false) onPublished?.call();
         return result;
       });
 

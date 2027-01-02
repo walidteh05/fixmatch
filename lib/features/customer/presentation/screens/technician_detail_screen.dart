@@ -1,3 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../reviews/application/review_providers.dart';
+import '../../../reviews/domain/booking_review.dart';
+import '../../../reviews/presentation/customer_review_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -7,7 +13,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../data/customer_marketplace_repository.dart';
 
-class TechnicianDetailScreen extends StatelessWidget {
+class TechnicianDetailScreen extends ConsumerStatefulWidget {
   const TechnicianDetailScreen({
     super.key,
     this.technician,
@@ -18,8 +24,26 @@ class TechnicianDetailScreen extends StatelessWidget {
   final VoidCallback? onBookPressed;
 
   @override
+  ConsumerState<TechnicianDetailScreen> createState() =>
+      _TechnicianDetailScreenState();
+}
+
+class _TechnicianDetailScreenState
+    extends ConsumerState<TechnicianDetailScreen> {
+  int pages = 1;
+  static const pageSize = 5;
+  @override
+  void didUpdateWidget(TechnicianDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.technician?.profileId != oldWidget.technician?.profileId) {
+      pages = 1;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final current = technician;
+    final onBookPressed = widget.onBookPressed;
+    final current = widget.technician;
     if (current == null) {
       return Scaffold(
         backgroundColor: AppColors.customerBackground,
@@ -28,6 +52,63 @@ class TechnicianDetailScreen extends StatelessWidget {
       );
     }
 
+    RatingSummary? summary;
+    final cards = <Widget>[];
+    final seen = <String>{};
+    for (var page = 0; page < pages; page++) {
+      final offset = page * pageSize;
+      final provider = technicianReviewsProvider((
+        technicianId: current.profileId,
+        limit: pageSize,
+        offset: offset,
+      ));
+      final result = ref.watch(provider);
+      if (result.hasError) {
+        cards.add(
+          TextButton(
+            onPressed: () => ref.invalidate(provider),
+            child: const Text('โหลดรีวิวไม่สำเร็จ ลองอีกครั้ง'),
+          ),
+        );
+        break;
+      }
+      if (result.isLoading) {
+        cards.add(const Center(child: CircularProgressIndicator()));
+        break;
+      }
+      final data = result.requireValue;
+      summary ??= data.summary;
+      if (summary.count == 0) {
+        cards.add(
+          const _SurfaceCard(
+            child: _EmptyState(
+              icon: Icons.star_outline_rounded,
+              message: 'ยังไม่มีรีวิวสำหรับช่างรายนี้',
+            ),
+          ),
+        );
+        break;
+      }
+      for (final review in data.reviews) {
+        if (seen.add(review.id)) {
+          cards.add(PublishedReviewCard(review, key: ValueKey(review.id)));
+        }
+      }
+      if (data.reviews.length < pageSize ||
+          offset + data.reviews.length >= data.summary.count) {
+        break;
+      }
+      if (page == pages - 1) {
+        cards.add(
+          TextButton(
+            onPressed: () => setState(() {
+              pages = page + 2;
+            }),
+            child: const Text('ดูรีวิวเพิ่มเติม'),
+          ),
+        );
+      }
+    }
     final categories = current.serviceCategories.toList()..sort();
     final name = current.fullName.trim();
     final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
@@ -66,7 +147,10 @@ class TechnicianDetailScreen extends StatelessWidget {
                       yearsExperience: current.yearsExperience,
                     ),
                     const SizedBox(height: 20),
-                    _StatisticsGrid(yearsExperience: current.yearsExperience),
+                    _StatisticsGrid(
+                      summary: summary,
+                      yearsExperience: current.yearsExperience,
+                    ),
                     const SizedBox(height: 28),
                     const _SectionHeading(
                       title: 'เกี่ยวกับช่าง',
@@ -134,12 +218,7 @@ class TechnicianDetailScreen extends StatelessWidget {
                       subtitle: 'ความคิดเห็นจากลูกค้าที่ใช้บริการจริง',
                     ),
                     const SizedBox(height: 12),
-                    const _SurfaceCard(
-                      child: _EmptyState(
-                        icon: Icons.star_outline_rounded,
-                        message: 'ยังไม่มีรีวิวสำหรับช่างรายนี้',
-                      ),
-                    ),
+                    ...cards,
                   ],
                 ),
               ),
@@ -332,7 +411,8 @@ class _HeroCard extends StatelessWidget {
 }
 
 class _StatisticsGrid extends StatelessWidget {
-  const _StatisticsGrid({required this.yearsExperience});
+  const _StatisticsGrid({required this.yearsExperience, required this.summary});
+  final RatingSummary? summary;
 
   final int? yearsExperience;
 
@@ -360,11 +440,11 @@ class _StatisticsGrid extends StatelessWidget {
             value: '—',
             label: 'งานสำเร็จ',
           ),
-          const _StatCard(
+          _StatCard(
             icon: Icons.star_outline_rounded,
             color: AppColors.warning,
-            value: '—',
-            label: 'คะแนนเฉลี่ย',
+            value: summary?.average?.toStringAsFixed(1) ?? '—',
+            label: summary == null ? 'คะแนนเฉลี่ย' : '${summary!.count} รีวิว',
           ),
           const _StatCard(
             icon: Icons.bolt_rounded,
@@ -482,11 +562,13 @@ class _ServiceChip extends StatelessWidget {
           color: AppColors.brand,
         ),
         const SizedBox(width: 7),
-        Text(
-          category,
-          style: AppTextStyles.label.copyWith(
-            color: AppColors.customerNavy,
-            fontWeight: FontWeight.w600,
+        Flexible(
+          child: Text(
+            category,
+            style: AppTextStyles.label.copyWith(
+              color: AppColors.customerNavy,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],

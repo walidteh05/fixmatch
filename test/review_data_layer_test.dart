@@ -1,3 +1,6 @@
+import 'package:fixmatch/features/customer/data/customer_marketplace_repository.dart';
+import 'package:fixmatch/features/customer/application/customer_marketplace_providers.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -58,7 +61,7 @@ SupabaseClient client(FutureOr<Object?> Function(String, JsonRow) respond) =>
       httpClient: MockClient((request) async {
         final data = await respond(
           request.url.path,
-          jsonDecode(request.body) as JsonRow,
+          jsonDecode(request.body) as JsonRow? ?? <String, dynamic>{},
         );
         return http.Response(
           jsonEncode(data),
@@ -481,6 +484,7 @@ void main() {
   );
   test('provider reloads owner data after a mutation', () async {
     var reads = 0;
+    var lists = 0, pages = 0;
     final c = ProviderContainer(
       overrides: [
         currentUserProvider.overrideWithValue(
@@ -492,8 +496,19 @@ void main() {
             'created_at': '2027-01-01T00:00:00Z',
           }),
         ),
+        recommendedTechniciansProvider.overrideWith((ref) async {
+          lists++;
+          return [];
+        }),
         reviewClientProvider.overrideWithValue(
           client((name, _) {
+            if (name.endsWith('/publish_booking_review')) {
+              return row(published: true);
+            }
+            if (name.endsWith('/get_technician_reviews')) {
+              pages++;
+              return {'reviews': [], 'average_rating': null, 'review_count': 0};
+            }
             if (name.endsWith('/get_booking_review')) reads++;
             return row();
           }),
@@ -506,5 +521,50 @@ void main() {
     await c.read(reviewRepositoryProvider).prepare(id, rating: 5);
     await c.read(bookingReviewProvider(id).future);
     expect(reads, 2);
+    final page = technicianReviewsProvider((
+      technicianId: id,
+      limit: 5,
+      offset: 0,
+    ));
+    c.listen(page, (_, _) {});
+    c.listen(recommendedTechniciansProvider, (_, _) {});
+    await c.read(page.future);
+    await c.read(recommendedTechniciansProvider.future);
+    await c.read(reviewRepositoryProvider).publish(id, rev);
+    await c.read(page.future);
+    await c.read(recommendedTechniciansProvider.future);
+    expect((lists, pages), (2, 2));
+  });
+  test('marketplace v3 preserves order and validates summary', () async {
+    final person = {
+      'technician_profile_id': id,
+      'full_name': 'Rafs',
+      'category_names': ['A', 'A'],
+      'average_rating': 4,
+      'review_count': 1,
+    };
+    final repo = SupabaseCustomerMarketplaceRepository(
+      client((name, _) {
+        expect(name, endsWith('/get_customer_approved_technicians_v3'));
+        return [
+          person,
+          {
+            ...person,
+            'technician_profile_id': next,
+            'average_rating': null,
+            'review_count': 0,
+          },
+        ];
+      }),
+    );
+    final list = await repo.loadRecommendedTechnicians();
+    expect(list.map((t) => t.profileId), [id, next]);
+    expect(list.first.serviceCategories, {'A'});
+    expect(list.map((t) => t.ratingLabel), [
+      '⭐ 4.0 (1 รีวิว)',
+      'ยังไม่มีรีวิว',
+    ]);
+    person['average_rating'] = 6;
+    await expectLater(repo.loadRecommendedTechnicians(), throwsFormatException);
   });
 }

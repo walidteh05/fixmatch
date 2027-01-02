@@ -82,6 +82,8 @@ void main() {
         technicians: const [
           RecommendedTechnician(
             profileId: 'technician-1',
+            averageRating: 4,
+            reviewCount: 1,
             fullName: '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e2a}\u{e21}\u{e0a}\u{e32}\u{e22}',
             bio: 'Air conditioner maintenance',
             serviceArea: '\u{e01}\u{e23}\u{e38}\u{e07}\u{e40}\u{e17}\u{e1e}',
@@ -116,6 +118,7 @@ void main() {
         findsOneWidget,
       );
 
+      expect(find.text('⭐ 4.0 (1 รีวิว)'), findsOneWidget);
       await tester.tap(
         find.text(
           '\u{e0a}\u{e48}\u{e32}\u{e07}\u{e2a}\u{e21}\u{e0a}\u{e32}\u{e22}',

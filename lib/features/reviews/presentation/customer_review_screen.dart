@@ -362,28 +362,12 @@ class _EditorState extends ConsumerState<_Editor> {
         .where((i) => local.containsKey(i) || remote[i]?.stored == true)
         .toList();
     if (!items.contains(n)) return;
-    final controller = PageController(initialPage: items.indexOf(n));
-    Navigator.of(context)
-        .push(
-          MaterialPageRoute<void>(
-            builder: (context) => Scaffold(
-              backgroundColor: Colors.black,
-              appBar: AppBar(
-                backgroundColor: Colors.black,
-                foregroundColor: Colors.white,
-              ),
-              body: PageView.builder(
-                controller: controller,
-                itemCount: items.length,
-                itemBuilder: (_, i) => InteractiveViewer(
-                  maxScale: 5,
-                  child: _image(items[i], BoxFit.contain),
-                ),
-              ),
-            ),
-          ),
-        )
-        .then((_) => controller.dispose());
+    _showGallery(
+      context,
+      items.length,
+      items.indexOf(n),
+      (i) => _image(items[i], BoxFit.contain),
+    );
   }
 
   Widget _photos() => Column(
@@ -640,6 +624,60 @@ class _EditorState extends ConsumerState<_Editor> {
   }
 }
 
+void _showGallery(
+  BuildContext context,
+  int length,
+  int initial,
+  Widget Function(int) photo,
+) {
+  final controller = PageController(initialPage: initial);
+  Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (context) => Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+            ),
+            body: PageView.builder(
+              controller: controller,
+              itemCount: length,
+              itemBuilder: (_, i) =>
+                  InteractiveViewer(maxScale: 5, child: photo(i)),
+            ),
+          ),
+        ),
+      )
+      .then((_) => controller.dispose());
+}
+
+class PublishedReviewCard extends ConsumerWidget {
+  const PublishedReviewCard(this.review, {super.key});
+  final BookingReview review;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final images = review.images;
+    final repo = images.isEmpty ? null : ref.watch(reviewRepositoryProvider);
+    Widget photo(ReviewImage image, BoxFit fit) => _RemotePhoto(
+      key: ValueKey((repo, image.path)),
+      image: image,
+      repo: repo!,
+      fit: fit,
+    );
+    return MyReviewCard(
+      review: review,
+      thumbnail: (image) => photo(image, BoxFit.cover),
+      onOpen: (image) => _showGallery(
+        context,
+        images.length,
+        images.indexOf(image),
+        (i) => photo(images[i], BoxFit.contain),
+      ),
+    );
+  }
+}
+
 class MyReviewCard extends StatelessWidget {
   const MyReviewCard({
     required this.review,
@@ -658,8 +696,22 @@ class MyReviewCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('รีวิวของฉัน', style: AppTextStyles.headingSmall),
-          const Text('คุณส่งรีวิวสำหรับงานนี้แล้ว'),
+          if (review.isOwner) ...[
+            Text('รีวิวของฉัน', style: AppTextStyles.headingSmall),
+            const Text('คุณส่งรีวิวสำหรับงานนี้แล้ว'),
+          ] else
+            Row(
+              children: [
+                const CircleAvatar(child: Icon(Icons.person_outline)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    review.reviewerName,
+                    style: AppTextStyles.headingSmall,
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(height: 10),
           Semantics(
             label: '${review.rating} จาก 5 ดาว',
@@ -749,6 +801,7 @@ class _RemotePhotoState extends State<_RemotePhoto> {
       return Image.network(
         snapshot.requireData,
         fit: widget.fit,
+        cacheWidth: widget.fit == BoxFit.cover ? 264 : null,
         errorBuilder: (_, _, _) => _retry(),
       );
     },
