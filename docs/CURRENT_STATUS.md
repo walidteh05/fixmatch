@@ -5,8 +5,8 @@
 
 ## จุดส่งต่องาน
 
-**Phase 10.4 · Customer Review Form** เขียนฟอร์มและเพิ่มทางเข้าจากรายละเอียดงานที่เสร็จสิ้นแล้ว รอเจ้าของตรวจบน emulator และทดสอบสิทธิ์จริง
-ฐานก่อนแก้บน main ที่ `52f2c3f` เจ้าของยืนยันว่าติดตั้ง SQL แล้วและผ่านการตรวจโครงสร้าง 13/13
+**Phase 10.5 · Customer Review Integration** เชื่อมรีวิวกับรายละเอียดและประวัติงานแล้วใน working tree บน main ที่ `87efcb4` รอตรวจบน emulator และทดสอบสิทธิ์จริง
+ผล local ผ่าน flutter analyze, targeted 61/61 และ flutter test 436/436 ใช้ข้อมูลจำลอง ไม่มีการเชื่อม Supabase จริง
 
 | ระดับหลักฐาน | สิ่งที่ทราบ |
 |---|---|
@@ -61,22 +61,24 @@ Phase 09.12.1 เสร็จเฉพาะ automated regression เจ้า�
 ### Phase 10 · Review & Rating with Photos
 
 - Phase 10.4 ใช้ `AppRoute.customerServiceReview` ที่ `/customer/bookings/:bookingId/review` ดู `lib/features/reviews/presentation/customer_review_screen.dart` และ `test/customer_review_screen_test.dart` ส่วน `/customer/booking/review` ยังเป็นหน้าตรวจสอบก่อนจอง
-- ผล local หลัง Phase 10.3 (421 tests) ผ่าน flutter analyze, targeted 54/54 และ flutter test 429/429 รวม 8 กรณีใหม่ ใช้ข้อมูลจำลอง ยังไม่ได้ยืนยันบนอุปกรณ์จริง
+- Phase 10.4 ผ่าน flutter test 429/429 เจ้าของยืนยันบน emulator ว่าเผยแพร่รีวิวงาน #5954EE91 ได้ 4 ดาว 3 รูป และพบสถานะ published พร้อม metadata uploaded 3/3 ใน Supabase
 - ตรวจกล้องและคลังภาพ การซูม signed URL หมดอายุ การกลับเข้า Draft หลังเน็ตหลุดหรือปิดแอป การลบและส่งซ้ำ รวมถึงการย้อนกลับเมื่อเปิดลิงก์ตรง ข้อมูลในเครื่องก่อนส่งไม่ได้บันทึกอัตโนมัติ
-- ยังไม่เริ่ม Phase 10.5 (ประวัติ ป๊อปอัปอัตโนมัติ และการ์ดรีวิวที่ส่งแล้ว) Marketplace ยังใช้ v2 เจ้าของเลื่อนการออกแบบ UI/UX ใหม่ทั้งแอปจนฟีเจอร์หลักเสร็จ
+- Phase 10.5 หน้ารายละเอียดลูกค้าที่เปิดอยู่แสดงคำเชิญครั้งเดียวเมื่อสถานะเปลี่ยนจาก in_progress เป็น completed และโหลดสำเร็จว่าไม่มีรีวิว เลือกดาวส่งต่อให้ฟอร์มหรือเลือกไว้ทีหลังได้ งานเก่าเปิดเองจากรายละเอียดเพื่อเขียน เขียนต่อ หรือดูรีวิวแบบอ่านอย่างเดียว
+- ประวัติใช้ปุ่ม “รายละเอียดและรีวิว” สำหรับงานเสร็จ เพราะผลประวัติไม่มีสถานะรีวิว จึงไม่เรียกข้อมูลรีวิวเพิ่มรายแถว
+- รอตรวจบน emulator สองเครื่องทั้งการปิดงานจริง การเชื่อมต่อใหม่ การกลับจากฟอร์ม และแกลเลอรีพร้อมลองโหลดรูปใหม่เมื่อ signed URL ล้มเหลว Marketplace ยังใช้ v2 เจ้าของเลื่อนการออกแบบ UI/UX ใหม่ทั้งแอปจนฟีเจอร์หลักเสร็จ
 
 - Phase 10.1 ตรวจ source และ SQL ในเครื่องเสร็จแล้ว
 - Phase 10.3 ดู `lib/features/reviews/` และ `test/review_data_layer_test.dart` ใช้ RPC รีวิว 5 ตัวและ Storage แยกจาก Marketplace ที่ยังใช้ v2 ผล local ผ่าน flutter analyze, targeted 10/10 และ flutter test 419/419 ใช้ข้อมูลจำลองสำหรับรีวิว
 - ก่อนจองรูป ใช้ ReviewPhoto.prepare แปลงภาพนิ่งเป็น PNG จากพิกเซล ด้านยาวไม่เกิน 2048 px ตรวจขนาดก่อนและหลังแปลง เรียก slot จากไฟล์ที่แปลงแล้ว ทดสอบ EXIF/GPS และการหมุนภาพจากกล้องจริงเพิ่มเติม โหลด draft ล่าสุดเมื่อ retry และอย่าตีความผล null ว่ามีสิทธิ์เขียน
 - Phase 10.2.1 ผล [preflight](../supabase/drafts/phase_10_2_1_review_preflight.sql) ก่อนติดตั้งพบ marketplace v2 และคู่จองที่ ID อาจเป็น null ขณะนั้นยังไม่มีระบบรีวิว
 - Phase 10.2.2 เจ้าของยืนยันการสร้าง private bucket `review-images` และผล [dry run ฉบับแก้ไข](../supabase/drafts/phase_10_2_2_review_dry_run.sql) บน Supabase 26 PASS, 12 REVIEW ตรวจครบแล้ว, 0 FAIL
-- เจ้าของรัน [migration](../supabase/drafts/phase_10_2_2_review_migration.sql) สำเร็จและรายงานผล [structural verification](../supabase/drafts/phase_10_2_2_review_verification.sql) 13/13 PASS ห้ามรัน migration ซ้ำเพราะไฟล์ยัง untracked สถานะใน migration history ยังไม่ยืนยัน
+- เจ้าของรัน [migration](../supabase/drafts/phase_10_2_2_review_migration.sql) สำเร็จและรายงานผล [structural verification](../supabase/drafts/phase_10_2_2_review_verification.sql) 13/13 PASS ห้ามรัน migration ซ้ำ สถานะใน migration history ยังไม่ยืนยัน
 - Phase 10.2.3 รอทดสอบเจ้าของงาน ลูกค้าคนอื่น ช่าง และ anon รวมถึง signed URL, retry, การลบพร้อมเผยแพร่ และผล marketplace v2/v3 ดู [กฎรีวิว](BUSINESS_RULES.md) ส่วน [rollback](../supabase/drafts/phase_10_2_2_review_rollback.sql) ใช้เฉพาะระบบที่ยังไม่มีข้อมูลและคง bucket เดิมไว้
 - เจ้าของเลือกแบบ B ให้ backend ปิดบังชื่อผู้รีวิวก่อนส่ง เช่น `waris05` → `wa***` ใช้ “ลูกค้า FixMatch” เมื่อชื่อสั้นเกินไปหรือไม่มีชื่อ และใช้ avatar กลาง ห้ามส่งชื่อเต็ม UUID ลูกค้า เบอร์โทร ที่อยู่หรือรายละเอียดการจองให้ผู้ชม
 
 ## ประเด็นค้าง
 
-- ณ รอบนี้มี SQL untracked ใน `supabase/drafts/` 25 ไฟล์ แบ่งเป็นงานเดิม 20 ไฟล์และชุด Review 5 ไฟล์
+- ใน `supabase/drafts/` ยังมี SQL เดิม untracked 20 ไฟล์ ส่วนชุด Review 5 ไฟล์อยู่ใน Git แล้ว
 - [Booking runtime plan](booking_runtime_validation_plan.md) มีกรณีช่างรับแล้วเป็น accepted โดยตรง ต้องเทียบกับ flow quotation ก่อนใช้เป็นเกณฑ์ ดู BUSINESS_RULES.md
 - ไม่มีใบ accepted ที่ถูกต้องให้ซ่อนการ์ด ถ้า summary ไม่ครบหรือยอดขัดกัน แสดงเฉพาะค่าบริการหลักโดยไม่เดายอดรวม
 - งานเฉพาะด้านดู [Address concurrency](customer_address_concurrency_test_plan.md) และ [Admin owner runbook](admin_foundation_owner_runbook.md)

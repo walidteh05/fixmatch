@@ -11,6 +11,7 @@ import '../../auth/application/auth_providers.dart';
 import '../../customer/booking/presentation/widgets/customer_booking_image_picker.dart';
 import '../../customer/booking_history/application/customer_booking_history_providers.dart';
 import '../../customer/booking_history/domain/customer_booking_history_models.dart';
+import '../../customer/booking_history/presentation/customer_booking_presentation_helpers.dart';
 import '../application/review_providers.dart';
 import '../data/review_photos.dart';
 import '../data/review_repository.dart';
@@ -547,7 +548,12 @@ class _EditorState extends ConsumerState<_Editor> {
                           },
                     child: Text(conflict ? 'โหลดฉบับล่าสุด' : 'ลองอีกครั้ง'),
                   ),
-                if (published) const Text('คุณส่งรีวิวสำหรับงานนี้แล้ว'),
+                if (published)
+                  MyReviewCard(
+                    review: draft!,
+                    thumbnail: (image) => _image(image.order, BoxFit.cover),
+                    onOpen: (image) => _preview(image.order),
+                  ),
                 if (editable)
                   AbsorbPointer(
                     absorbing: busy || conflict,
@@ -634,6 +640,79 @@ class _EditorState extends ConsumerState<_Editor> {
   }
 }
 
+class MyReviewCard extends StatelessWidget {
+  const MyReviewCard({
+    required this.review,
+    required this.thumbnail,
+    required this.onOpen,
+    super.key,
+  });
+  final BookingReview review;
+  final Widget Function(ReviewImage) thumbnail;
+  final ValueChanged<ReviewImage> onOpen;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('รีวิวของฉัน', style: AppTextStyles.headingSmall),
+          const Text('คุณส่งรีวิวสำหรับงานนี้แล้ว'),
+          const SizedBox(height: 10),
+          Semantics(
+            label: '${review.rating} จาก 5 ดาว',
+            child: Wrap(
+              children: [
+                for (var i = 1; i <= 5; i++)
+                  Icon(
+                    i <= review.rating
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: i <= review.rating
+                        ? Colors.amber.shade700
+                        : Colors.grey,
+                    size: 30,
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            formatCustomerBookingDateTime(review.publishedAt!),
+            style: AppTextStyles.bodySmall,
+          ),
+          if (review.comment case final comment?)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(comment),
+            ),
+          if (review.images.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final image in review.images)
+                  SizedBox.square(
+                    dimension: 88,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        onTap: () => onOpen(image),
+                        child: thumbnail(image),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
 class _RemotePhoto extends StatefulWidget {
   const _RemotePhoto({
     required this.image,
@@ -649,15 +728,19 @@ class _RemotePhoto extends StatefulWidget {
 }
 
 class _RemotePhotoState extends State<_RemotePhoto> {
-  late Future<String> url = widget.repo.signedUrl(widget.image);
-  Widget _retry() => IconButton(
-    tooltip: 'โหลดรูปใหม่',
-    icon: const Icon(Icons.refresh),
-    onPressed: () => setState(() => url = widget.repo.signedUrl(widget.image)),
+  Future<String>? url;
+  Widget _retry() => Center(
+    child: IconButton(
+      tooltip: 'โหลดรูปใหม่',
+      icon: const Icon(Icons.refresh),
+      onPressed: () => setState(() {
+        url = null;
+      }),
+    ),
   );
   @override
   Widget build(BuildContext context) => FutureBuilder<String>(
-    future: url,
+    future: url ??= widget.repo.signedUrl(widget.image),
     builder: (_, snapshot) {
       if (snapshot.hasError) return _retry();
       if (!snapshot.hasData) {

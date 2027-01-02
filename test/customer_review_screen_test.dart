@@ -105,9 +105,13 @@ class Repo implements ReviewRepository {
     return value = BookingReview.parse(row(published: true));
   }
 
+  int signs = 0;
   @override
-  Future<String> signedUrl(ReviewImage image) async =>
-      throw ReviewFailure.storage;
+  Future<String> signedUrl(ReviewImage image) async {
+    signs++;
+    throw ReviewFailure.storage;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -242,8 +246,31 @@ void main() {
   testWidgets('published review is protected', (t) async {
     await open(t, Repo()..value = BookingReview.parse(row(published: true)));
     expect(find.text('คุณส่งรีวิวสำหรับงานนี้แล้ว'), findsOneWidget);
+    expect(find.text('รีวิวของฉัน'), findsOneWidget);
+    expect(find.byTooltip('โหลดรูปใหม่'), findsNothing);
     expect(send, findsNothing);
   });
+  testWidgets(
+    'four stars and published photo can retry signing without editing',
+    (t) async {
+      final repo = Repo()
+        ..value = BookingReview.parse(
+          row(published: true, images: [image(state: 'uploaded', stored: true)])
+            ..['rating'] = 4
+            ..['comment'] = 'บริการดี',
+        );
+      await open(t, repo);
+      expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
+      expect(find.byIcon(Icons.star_outline_rounded), findsOneWidget);
+      expect(find.text('บริการดี'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(send, findsNothing);
+      await t.tap(find.byTooltip('โหลดรูปใหม่'));
+      await t.pumpAndSettle();
+      expect(repo.signs, 2);
+      expect(t.takeException(), isNull);
+    },
+  );
   testWidgets(
     'missing draft file blocks publication and draft overrides initial stars',
     (t) async {

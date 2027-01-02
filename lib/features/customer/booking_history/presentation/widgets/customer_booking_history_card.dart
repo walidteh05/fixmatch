@@ -134,7 +134,9 @@ class CustomerBookingHistoryCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'ดูรายละเอียด',
+                    booking.status == CustomerBookingStatus.completed
+                        ? 'รายละเอียดและรีวิว'
+                        : 'ดูรายละเอียด',
                     style: AppTextStyles.label.copyWith(
                       color: AppColors.brand,
                       fontSize: 14,

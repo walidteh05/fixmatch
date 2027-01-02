@@ -19,6 +19,8 @@ import '../../data/customer_booking_images_repository.dart';
 import '../../domain/customer_booking_history_models.dart';
 import '../../../../phone/presentation/widgets/booking_phone_button.dart';
 import '../../../../quotation/presentation/booking_service_cost_card.dart';
+import '../../../../reviews/application/review_providers.dart';
+import '../../../../reviews/domain/booking_review.dart';
 import '../customer_booking_presentation_helpers.dart';
 import '../widgets/customer_booking_status_badge.dart';
 
@@ -37,6 +39,127 @@ class _CustomerBookingDetailScreenState
     with WidgetsBindingObserver {
   bool _submitting = false;
   bool _openingChat = false;
+  bool _openingReview = false;
+  bool _promptHandled = false;
+  CustomerBookingStatus? _lastStatus;
+  String? _account;
+
+  bool _active(String owner, String id) =>
+      mounted &&
+      widget.bookingId == id &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      ref.read(currentUserProvider)?.id == owner;
+
+  Future<void> _openReview(String owner, String id, [int? stars]) async {
+    if (_openingReview || !_active(owner, id)) return;
+    final review = ref.read(bookingReviewProvider(id));
+    if (review.isLoading ||
+        review.hasError ||
+        ref.read(customerBookingDetailProvider(id)).asData?.value?.status !=
+            CustomerBookingStatus.completed) {
+      return;
+    }
+    _openingReview = true;
+    try {
+      await context.pushNamed<bool>(
+        AppRoute.customerServiceReview,
+        pathParameters: {'bookingId': id},
+        extra: review.requireValue == null ? stars : null,
+      );
+    } finally {
+      _openingReview = false;
+    }
+  }
+
+  Future<void> _prompt(String owner, CustomerBookingHistoryItem booking) async {
+    final id = booking.bookingId;
+    if (!_active(owner, id) || _openingReview) return;
+    final provider = bookingReviewProvider(id);
+    try {
+      await ref.read(provider.future);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !_active(owner, id) || _openingReview) return;
+    final state = ref.read(provider);
+    final latest = ref.read(customerBookingDetailProvider(id)).asData?.value;
+    if (latest?.status != CustomerBookingStatus.completed ||
+        state.isLoading ||
+        state.hasError ||
+        state.asData == null ||
+        state.requireValue != null) {
+      return;
+    }
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.check_circle_rounded,
+                color: AppColors.success,
+                size: 52,
+              ),
+              Text('งานเสร็จสิ้นแล้ว', style: AppTextStyles.headingMedium),
+              if (booking.technicianName?.trim().isNotEmpty == true)
+                Text(booking.technicianName!),
+              Text(booking.serviceCategoryName),
+              const SizedBox(height: 16),
+              const Text(
+                'คุณพึงพอใจกับบริการครั้งนี้แค่ไหน?',
+                textAlign: TextAlign.center,
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  for (var i = 1; i <= 5; i++)
+                    IconButton(
+                      tooltip: '$i ดาว',
+                      iconSize: 32,
+                      onPressed: () {
+                        if (ModalRoute.of(ctx)?.isCurrent == true) {
+                          Navigator.pop(ctx, i);
+                        }
+                      },
+                      icon: Icon(
+                        Icons.star_outline_rounded,
+                        color: Colors.amber.shade700,
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () {
+                    if (ModalRoute.of(ctx)?.isCurrent == true) {
+                      Navigator.pop(ctx, 0);
+                    }
+                  },
+                  child: const Text('เขียนรีวิว'),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  if (ModalRoute.of(ctx)?.isCurrent == true) Navigator.pop(ctx);
+                },
+                child: const Text('ไว้ทีหลัง'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice != null) {
+      await _openReview(owner, id, choice == 0 ? null : choice);
+    }
+  }
+
   ChatRealtimeSubscription? _bookingBroadcastSubscription;
 
   @override
@@ -111,6 +234,47 @@ class _CustomerBookingDetailScreenState
     final detailProvider = customerBookingDetailProvider(widget.bookingId);
     final detail = ref.watch(detailProvider);
     final booking = detail.asData?.value;
+    _account ??= user?.id;
+    Widget? reviewAction;
+    if (user != null &&
+        user.id == _account &&
+        booking != null &&
+        booking.bookingId == widget.bookingId &&
+        !detail.isLoading) {
+      final transitioned =
+          _lastStatus == CustomerBookingStatus.inProgress &&
+          booking.status == CustomerBookingStatus.completed;
+      _lastStatus = booking.status;
+      if (booking.status == CustomerBookingStatus.completed) {
+        final provider = bookingReviewProvider(booking.bookingId);
+        final state = ref.watch(provider);
+        reviewAction = state.when(
+          skipLoadingOnRefresh: false,
+          loading: () => const LinearProgressIndicator(),
+          error: (_, _) => TextButton(
+            onPressed: () => ref.invalidate(provider),
+            child: const Text('โหลดรีวิวไม่สำเร็จ ลองอีกครั้ง'),
+          ),
+          data: (review) => OutlinedButton.icon(
+            icon: const Icon(Icons.star_outline_rounded),
+            label: Text(switch (review?.status) {
+              null => 'ให้คะแนนและรีวิว',
+              ReviewStatus.draft => 'เขียนรีวิวต่อ',
+              ReviewStatus.published => 'ดูรีวิวของฉัน',
+            }),
+            onPressed: () => _openReview(user.id, booking.bookingId),
+          ),
+        );
+        if (transitioned && !_promptHandled) {
+          _promptHandled = true;
+          if (_active(user.id, booking.bookingId)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              unawaited(_prompt(user.id, booking));
+            });
+          }
+        }
+      }
+    }
     final canCancel = user != null && booking?.status.canCustomerCancel == true;
 
     return Scaffold(
@@ -123,7 +287,11 @@ class _CustomerBookingDetailScreenState
       body: SafeArea(
         bottom: false,
         child: booking != null
-            ? _BookingDetails(booking: booking, onOpenChat: _openChatRoom)
+            ? _BookingDetails(
+                booking: booking,
+                onOpenChat: _openChatRoom,
+                reviewAction: reviewAction,
+              )
             : detail.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, stackTrace) => _DetailMessage(
@@ -327,7 +495,12 @@ class _CancellationRefresh {
 }
 
 class _BookingDetails extends StatelessWidget {
-  const _BookingDetails({required this.booking, required this.onOpenChat});
+  const _BookingDetails({
+    required this.booking,
+    required this.onOpenChat,
+    this.reviewAction,
+  });
+  final Widget? reviewAction;
 
   final CustomerBookingHistoryItem booking;
   final VoidCallback onOpenChat;
@@ -379,9 +552,9 @@ class _BookingDetails extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 _AppointmentCard(booking: booking),
-                if (booking.status == CustomerBookingStatus.completed) ...[
+                if (reviewAction != null) ...[
                   const SizedBox(height: 12),
-                  _ReviewEntry(booking.bookingId),
+                  reviewAction!,
                 ],
                 if (reason != null) ...[
                   const SizedBox(height: 12),
@@ -1386,36 +1559,6 @@ class _DetailMessage extends StatelessWidget {
         ],
       ),
     ),
-  );
-}
-
-class _ReviewEntry extends StatefulWidget {
-  const _ReviewEntry(this.id);
-  final String id;
-  @override
-  State<_ReviewEntry> createState() => _ReviewEntryState();
-}
-
-class _ReviewEntryState extends State<_ReviewEntry> {
-  bool opening = false;
-  @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    icon: const Icon(Icons.star_outline_rounded),
-    label: const Text('ให้คะแนนและรีวิว'),
-    onPressed: opening
-        ? null
-        : () async {
-            if (opening) return;
-            setState(() => opening = true);
-            try {
-              await context.pushNamed<bool>(
-                AppRoute.customerServiceReview,
-                pathParameters: {'bookingId': widget.id},
-              );
-            } finally {
-              if (mounted) setState(() => opening = false);
-            }
-          },
   );
 }
 

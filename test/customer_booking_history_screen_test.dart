@@ -23,6 +23,11 @@ import 'package:fixmatch/features/quotation/domain/booking_additional_cost.dart'
 
 import 'helpers/fake_chat_realtime_service.dart';
 
+import 'package:fixmatch/features/reviews/application/review_providers.dart';
+import 'package:fixmatch/features/reviews/domain/booking_review.dart';
+
+import 'review_data_layer_test.dart' show row;
+
 const _customerId = '98500000-0000-4000-8000-000000000001';
 const _pendingId = '98700000-0000-4000-8000-000000000001';
 const _pastId = '98700000-0000-4000-8000-000000000002';
@@ -36,6 +41,190 @@ final _customer = User.fromJson({
 });
 
 void main() {
+  void complete(_FakeHistoryRepository repo, FakeChatRealtimeService live) {
+    TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    repo.bookings[0] = _booking(_pendingId, CustomerBookingStatus.completed);
+    live.emitBookingBroadcast(
+      const ChatRealtimeChange(
+        table: ChatRealtimeTable.bookingStatus,
+        operation: ChatRealtimeOperation.statusChanged,
+        bookingId: _pendingId,
+      ),
+    );
+  }
+
+  testWidgets('completed history cards issue no review reads', (t) async {
+    var reads = 0;
+    final repo = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.completed),
+      _booking(_pastId, CustomerBookingStatus.completed),
+    ]);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(_customer),
+          chatRealtimeServiceProvider.overrideWithValue(
+            FakeChatRealtimeService(),
+          ),
+          customerBookingHistoryRepositoryProvider.overrideWithValue(repo),
+          for (final id in [_pendingId, _pastId])
+            bookingReviewProvider(id).overrideWith((ref) async {
+              reads++;
+              return null;
+            }),
+        ],
+        child: const MaterialApp(home: CustomerBookingHistoryScreen()),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('ประวัติ'));
+    await t.pumpAndSettle();
+    expect(find.text('รายละเอียดและรีวิว'), findsNWidgets(2));
+    expect(reads, 0);
+  });
+
+  testWidgets('live completion suppresses prompt for published review', (
+    t,
+  ) async {
+    final repo = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.inProgress),
+    ]);
+    final live = FakeChatRealtimeService();
+    await t.pumpWidget(
+      _customerDetailApp(
+        repo,
+        realtime: live,
+        load: () async => BookingReview.parse(row(published: true)),
+      ),
+    );
+    await t.pumpAndSettle();
+    complete(repo, live);
+    await t.pumpAndSettle();
+    expect(find.text('ไว้ทีหลัง'), findsNothing);
+    expect(find.text('ดูรีวิวของฉัน'), findsOneWidget);
+  });
+
+  testWidgets('live completion prompts once, later leaves manual access', (
+    t,
+  ) async {
+    final repo = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.inProgress),
+    ]);
+    final live = FakeChatRealtimeService();
+    await t.pumpWidget(_customerDetailApp(repo, realtime: live));
+    await t.pumpAndSettle();
+    expect(find.text('ให้คะแนนและรีวิว'), findsNothing);
+    complete(repo, live);
+    await t.pumpAndSettle();
+    expect(find.text('งานเสร็จสิ้นแล้ว'), findsOneWidget);
+    await t.tap(find.text('ไว้ทีหลัง'));
+    await t.pumpAndSettle();
+    complete(repo, live);
+    await t.pumpAndSettle();
+    live.bookingStatus!.reconnect();
+    await t.pumpAndSettle();
+    expect(find.text('ไว้ทีหลัง'), findsNothing);
+    expect(find.text('ให้คะแนนและรีวิว'), findsOneWidget);
+  });
+  testWidgets('prompt stars navigate once with initial rating', (t) async {
+    final repo = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.inProgress),
+    ]);
+    final live = FakeChatRealtimeService();
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) =>
+              const CustomerBookingDetailScreen(bookingId: _pendingId),
+        ),
+        GoRoute(
+          path: '/review/:bookingId',
+          name: AppRoute.customerServiceReview,
+          builder: (_, state) => Text('rating ${state.extra}'),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await t.pumpWidget(
+      _customerDetailApp(repo, realtime: live, router: router),
+    );
+    await t.pumpAndSettle();
+    complete(repo, live);
+    await t.pumpAndSettle();
+    final tap = t
+        .widget<IconButton>(
+          find.byWidgetPredicate(
+            (w) => w is IconButton && w.tooltip == '4 ดาว',
+          ),
+        )
+        .onPressed!;
+    tap();
+    tap();
+    await t.pumpAndSettle();
+    expect(find.text('rating 4'), findsOneWidget);
+    router.pop();
+    await t.pumpAndSettle();
+    expect(router.canPop(), isFalse);
+  });
+  testWidgets('historical booking resolves review state without prompt', (
+    t,
+  ) async {
+    for (final (review, label) in [
+      (null, 'ให้คะแนนและรีวิว'),
+      (BookingReview.parse(row()), 'เขียนรีวิวต่อ'),
+      (BookingReview.parse(row(published: true)), 'ดูรีวิวของฉัน'),
+    ]) {
+      await t.pumpWidget(
+        _customerDetailApp(
+          _FakeHistoryRepository([
+            _booking(_pendingId, CustomerBookingStatus.completed),
+          ]),
+          load: () async => review,
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('ไว้ทีหลัง'), findsNothing);
+    }
+  });
+  testWidgets('failed review load never offers a new review or late prompt', (
+    t,
+  ) async {
+    final repo = _FakeHistoryRepository([
+      _booking(_pendingId, CustomerBookingStatus.inProgress),
+    ]);
+    final live = FakeChatRealtimeService();
+    final pending = Completer<BookingReview?>();
+    var attempts = 0;
+    await t.pumpWidget(
+      _customerDetailApp(
+        repo,
+        realtime: live,
+        load: () async => ++attempts == 1
+            ? pending.future
+            : BookingReview.parse(row(published: true)),
+      ),
+    );
+    await t.pumpAndSettle();
+    complete(repo, live);
+    await t.pump();
+    await t.pump();
+    expect(find.text('ไว้ทีหลัง'), findsNothing);
+    pending.completeError(StateError('offline'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('ให้คะแนนและรีวิว'), findsNothing);
+    final retry = find.text('โหลดรีวิวไม่สำเร็จ ลองอีกครั้ง');
+    await t.ensureVisible(retry);
+    await t.pump();
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(find.text('ดูรีวิวของฉัน'), findsOneWidget);
+    expect(find.text('ไว้ทีหลัง'), findsNothing);
+  });
   testWidgets('customer booking detail refreshes on cost broadcast', (
     tester,
   ) async {
@@ -439,6 +628,7 @@ void main() {
 
     await tester.tap(find.text('ประวัติ'));
     await tester.pumpAndSettle();
+    expect(find.text('รายละเอียดและรีวิว'), findsOneWidget);
     expect(find.text('เสร็จสิ้น'), findsOneWidget);
     expect(find.text('รอช่างตอบกลับ'), findsNothing);
     expect(find.text('History Technician'), findsOneWidget);
@@ -1182,11 +1372,15 @@ Widget _historyApp(_FakeHistoryRepository repository, {GoRouter? router}) =>
 
 Widget _customerDetailApp(
   _FakeHistoryRepository repository, {
+  Future<BookingReview?> Function()? load,
+  GoRouter? router,
   _FakeCustomerBookingImagesDataSource? imagesDataSource,
   FakeChatRealtimeService? realtime,
 }) => ProviderScope(
   key: ObjectKey(repository),
   overrides: [
+    bookingReviewProvider(_pendingId)
+        .overrideWith((ref) async => load == null ? null : await load()),
     currentUserProvider.overrideWithValue(_customer),
     chatRealtimeServiceProvider.overrideWithValue(
       realtime ?? FakeChatRealtimeService(),
@@ -1198,9 +1392,11 @@ Widget _customerDetailApp(
       ),
     ),
   ],
-  child: const MaterialApp(
-    home: CustomerBookingDetailScreen(bookingId: _pendingId),
-  ),
+  child: router != null
+      ? MaterialApp.router(routerConfig: router)
+      : const MaterialApp(
+          home: CustomerBookingDetailScreen(bookingId: _pendingId),
+        ),
 );
 
 List<Map<String, dynamic>> _uploadedImageRows(String bookingId, int count) =>
